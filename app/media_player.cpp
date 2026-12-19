@@ -20,6 +20,7 @@
 #include "playback/player.hpp"
 #include "screen_manager.hpp"
 #include "screens/home_screen.hpp"
+#include "screens/hygge_shelf_screen.hpp"
 #include "screens/audio_player_screen.hpp"
 #include "screens/file_picker_screen.hpp"
 #include "screens/image_viewer_screen.hpp"
@@ -271,8 +272,6 @@ void app_entry() {
          * otherwise keep the upstream portrait default. */
         ui_orientation_start(s_main, true, BSP_ROTATION_90);
         settings_set_rotation_lock(true);
-        auto home = std::make_shared<HomeScreen>();
-        s_home = home;
-        screen_manager.load(home);
+        screen_manager.load(std::make_shared<HyggeShelfScreen>());
     });
 }

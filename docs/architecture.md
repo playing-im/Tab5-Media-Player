@@ -116,6 +116,17 @@ call comes after four of the six 240-frame buffers have played (~22 ms at
 two writes was enough to get there. A FIFO would cost a copy through PSRAM and
 a bigger I2S ring internal SRAM, so neither is used.
 
+## Hygge shelf
+
+`HyggeShelfScreen` is the boot screen of the adult handheld. It fetches the
+host station manifest (`192.168.31.242:5090/manifest`), retries while Wi-Fi is
+coming up, and renders two tabs: Videos and Stories. Selecting a row POSTs its
+opaque id and the device's Wi-Fi IP to `/play`, then pushes `LiveStreamScreen`
+to receive the host's stream. The host resolves stories to ordered page concat
+plus poster, and videos to yt-dlp sources; the device never sees provider URLs
+or filesystem paths. The upstream Media Player settings screens remain in the
+tree for maintenance but are no longer the startup surface.
+
 ## Orientation
 
 `app/ui_orientation.cpp` follows `bsp_imu_get_orientation()` for all four
