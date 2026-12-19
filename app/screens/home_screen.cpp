@@ -11,6 +11,7 @@
 #include "resources.h"
 #include "screen_manager.hpp"
 #include "screens/airplay_receiver_screen.hpp"
+#include "screens/live_stream_screen.hpp"
 #include "screens/video_input_screen.hpp"
 #include "screens/home/display_page.hpp"
 #include "screens/home/file_browser_page.hpp"
@@ -30,6 +31,8 @@ const HomeScreen::MenuItem HomeScreen::kMenu[] = {
      &HomeScreen::open_video_input},
     {MenuId::AirPlayReceiver, "Network", TABLER_CAST, &icon_36, "AirPlay Receiver",
      &HomeScreen::open_airplay_receiver},
+    {MenuId::LiveStream, "Network", TABLER_VIDEO, &icon_36, "Live Stream",
+     &HomeScreen::open_live_stream},
     {MenuId::Display, "Settings", TABLER_SUN, &icon_36, "Display", &HomeScreen::open_display},
     {MenuId::Sound, "Settings", TABLER_VOLUME, &icon_36, "Sound", &HomeScreen::open_sound},
     {MenuId::Wifi, "Settings", TABLER_WIFI, &icon_36, "Wi-Fi", &HomeScreen::open_wifi},
@@ -280,6 +283,15 @@ std::shared_ptr<HomePage> HomeScreen::open_airplay_receiver() {
         selected_.reset();
     });
     screen_manager.push(std::make_shared<AirPlayReceiverScreen>());
+    return nullptr;
+}
+
+std::shared_ptr<HomePage> HomeScreen::open_live_stream() {
+    navigate([this] {
+        stack_.clear();
+        selected_.reset();
+    });
+    screen_manager.push(std::make_shared<LiveStreamScreen>());
     return nullptr;
 }
 

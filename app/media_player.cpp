@@ -267,7 +267,10 @@ void app_entry() {
 
     lv_async_call([] {
         media_cache_start();
-        ui_orientation_start(s_main, settings_rotation_locked(), settings_rotation());
+        /* Hygge handheld: start in landscape; flat/face-up IMU readings would
+         * otherwise keep the upstream portrait default. */
+        ui_orientation_start(s_main, true, BSP_ROTATION_90);
+        settings_set_rotation_lock(true);
         auto home = std::make_shared<HomeScreen>();
         s_home = home;
         screen_manager.load(home);

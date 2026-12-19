@@ -631,14 +631,15 @@ void video_presenter_end() {
     hand_back_framebuffer();
 }
 
-bool video_presenter_open_stream(const TrackInfo &track, std::string *error) {
+bool video_presenter_open_stream(const TrackInfo &track, std::string *error,
+                                 bool pipeline_mjpeg) {
     if (!s_running.load() || !s_idle) {
         *error = "video output is not running";
         return false;
     }
     std::unique_ptr<VideoRenderer> renderer;
     switch (track.codec) {
-    case CodecId::Mjpeg: renderer = std::make_unique<MjpegRenderer>(); break;
+    case CodecId::Mjpeg: renderer = std::make_unique<MjpegRenderer>(pipeline_mjpeg); break;
     case CodecId::H264: renderer = std::make_unique<H264Renderer>(); break;
     case CodecId::Mpeg2: renderer = std::make_unique<Mpeg2Renderer>(); break;
     default:

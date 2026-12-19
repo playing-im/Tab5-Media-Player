@@ -119,7 +119,10 @@ a bigger I2S ring internal SRAM, so neither is used.
 ## Orientation
 
 `app/ui_orientation.cpp` follows `bsp_imu_get_orientation()` for all four
-rotations; `UNKNOWN` and `FACE_UP/DOWN` keep the current one. With no listener
+rotations; `UNKNOWN` and `FACE_UP/DOWN` keep the current one. The Hygge
+handheld fork boots locked to `BSP_ROTATION_90` (1280x720 landscape) because a
+flat-held screen otherwise retains the upstream portrait default; the Display
+settings can still unlock rotation if needed. With no listener
 it rotates the main display with `display_manager.set_rotation`, which the
 Partial render mode supports and which swaps the LVGL resolution. Home has its
 own landscape layout (see [Home screen](#home-screen)); the video player handles
@@ -560,6 +563,34 @@ again.
 On the simulator, `run.sh` points `SIMULATOR_USBH_UVC_PATH` at `simulator/uvc`
 (gitignored, any 1280x720 JPEGs); see `simulator/verify/video_input.txt` and,
 for the Input Format panel, `video_input_format.txt`.
+
+## Live stream
+
+`LiveStreamScreen` listens on TCP 5088 and accepts one host sender. The host is
+the client; no Mac address is compiled into the firmware. Its 36-byte header is
+`>4sBBHIQIIII`: magic `T5M1`, kind, flags, reserved, sequence, PTS (µs),
+payload length, width/sample-rate, height/channels, fps/bits. Kinds are start,
+MJPEG, PCM s16le, end and error. A 4 MiB payload cap rejects oversized frames
+before reading them.
+
+The RX task drains the socket into four 1 MiB PSRAM video slots and 64 small
+PSRAM PCM slots (960 bytes each: 5 ms at 48 kHz stereo). It never presents a
+frame directly: `video_presenter_submit` can block and would starve audio. A
+separate pump maps source PTS to an absolute `esp_timer` deadline, anchoring on
+the first packet (`now + 100 ms + (pts - first_pts)`), and submits through the
+opt-in pipelined MJPEG path. File and UVC MJPEG keep their original synchronous
+decode path. Video queue age is bounded to 250 ms and audio to 300 ms; a full
+queue drops its oldest unheld packet, while presenter-owned slots are never
+revoked — their incoming replacement is discarded and counted. Video drops and
+audio drops have separate counters because a raw-audio burst otherwise looks
+identical to decoder backpressure in the UI.
+
+The audio task writes the same timeline's PCM directly to `audio_output`, not
+through `audio_decoder`. It waits for the first packet's deadline, then relies
+on `audio_output_write` backpressure for pacing and sleeps only across a real
+gap. Slots are released after write or drop; stop/exit flushes both queues and
+the presenter and closes the socket before freeing the PSRAM pool. Raw PCM data
+must be writable because `audio_output_write` may filter it in place.
 
 ## Wi-Fi
 

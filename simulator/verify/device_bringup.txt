@@ -1,0 +1,22 @@
+# Physical Tab5 rev1.3 smoke test: display, touch, sound settings and C6 Wi-Fi scan.
+reset
+imu rot0
+wait 1500
+settle
+info
+capture device_home.jpg
+# Current v2.2.0 home: Sound is the row below Display.
+tap 360 630
+settle
+capture device_sound.jpg
+# Return home, then open Wi-Fi (the row below Sound).
+tap 40 40
+settle
+tap 360 718
+settle
+capture device_wifi_off.jpg
+# Enable Wi-Fi and wait for the real C6 scan.
+tap 630 191
+wait 4000
+settle
+capture device_wifi_scan.jpg

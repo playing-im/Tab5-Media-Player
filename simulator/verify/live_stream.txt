@@ -1,0 +1,30 @@
+# Simulator live-feed check: fake Wi-Fi connected, then host connects on 127.0.0.1:5088.
+reset
+imu rot0
+wait 500
+settle
+wifi-aps TestNet:-40:0
+wifi-connect-result Ok
+# Home v2.2.0: Wi-Fi is the last Settings row.
+tap 360 796
+settle
+tap 630 191
+wait 1500
+settle
+tap 360 388
+wait 300
+tap 497 449
+wait 1500
+settle
+capture live_wifi_connected.jpg
+tap 40 40
+settle
+# Network section: Live Stream is below AirPlay Receiver.
+tap 360 472
+wait 1500
+settle
+capture live_listening.jpg
+wait 4000
+capture live_playing.jpg
+wait 1000
+capture live_playing2.jpg

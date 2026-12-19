@@ -15,7 +15,10 @@
 bool video_presenter_begin(const SharedSram &sram, bsp_rotation_t rotation);
 void video_presenter_end();
 
-bool video_presenter_open_stream(const TrackInfo &track, std::string *error);
+/* MJPEG normally decodes in the presenter task. pipeline_mjpeg opts into the
+ * decode/ready queues used by the interframe codecs, including due_us scheduling. */
+bool video_presenter_open_stream(const TrackInfo &track, std::string *error,
+                                 bool pipeline_mjpeg = false);
 
 bool video_presenter_pipelined();
 bool video_presenter_needs_source();

@@ -9,6 +9,7 @@
 
 class MjpegRenderer : public VideoRenderer {
 public:
+    explicit MjpegRenderer(bool pipelined = false) : pipelined_(pipelined) {}
     ~MjpegRenderer() override { close(); }
 
     static bool fits(uint32_t width, uint32_t height);
@@ -16,6 +17,7 @@ public:
     bool open(const SharedSram &sram, bsp_pixel_format_t format, const TrackInfo &track,
               std::string *error) override;
     void close() override;
+    bool pipelined() const override { return pipelined_; }
     bool needs_source() const override { return true; }
 
     DecodeResult decode(const uint8_t *data, std::size_t len, VideoPresenterRelease release,
@@ -37,4 +39,5 @@ private:
     jpeg_ppa_pipeline_handle_t pipeline_ = nullptr;
     ppa_srm_color_mode_t color_mode_ = PPA_SRM_COLOR_MODE_RGB565;
     Path path_ = Path::None;
+    bool pipelined_ = false;
 };

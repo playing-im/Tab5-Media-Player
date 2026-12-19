@@ -1,0 +1,9 @@
+# Open the physical Tab5 SD-card browser and capture what is actually present.
+reset
+imu rot0
+wait 1500
+settle
+tap 360 226
+wait 2500
+settle
+capture device_sd_list.jpg

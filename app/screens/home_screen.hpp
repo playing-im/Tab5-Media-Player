@@ -27,7 +27,7 @@ public:
     void refresh_navigation();
 
 private:
-    enum class MenuId { SdCard, UsbDrive, VideoInput, AirPlayReceiver, Display, Sound, Wifi };
+    enum class MenuId { SdCard, UsbDrive, VideoInput, AirPlayReceiver, LiveStream, Display, Sound, Wifi };
 
     struct MenuItem {
         MenuId id;
@@ -63,6 +63,7 @@ private:
     std::shared_ptr<HomePage> open_usb_drive();
     std::shared_ptr<HomePage> open_video_input();
     std::shared_ptr<HomePage> open_airplay_receiver();
+    std::shared_ptr<HomePage> open_live_stream();
     std::shared_ptr<HomePage> open_display();
     std::shared_ptr<HomePage> open_sound();
     std::shared_ptr<HomePage> open_wifi();
