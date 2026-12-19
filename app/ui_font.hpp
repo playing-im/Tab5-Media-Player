@@ -5,7 +5,7 @@
 
 #pragma once
 
-// Builds the Montserrat -> NotoSansJP chains behind the widget font roles and
+// Builds the Montserrat -> NotoSansCJK chains behind the widget font roles and
 // installs them by overriding lv_widgets_font(). Must run after LVGL is up and
 // before the first screen is created.
 void ui_font_init();

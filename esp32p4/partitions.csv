@@ -2,4 +2,4 @@
 nvs,       data, nvs,       0x11000,  24K,
 phy_init,  data, phy,       0x17000,  4K,
 factory,   app,  factory,   0x20000,  6M,
-resources, data, undefined, 0x620000, 4M,
+resources, data, undefined, 0x620000, 8M,

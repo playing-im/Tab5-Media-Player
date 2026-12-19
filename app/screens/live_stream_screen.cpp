@@ -264,6 +264,8 @@ void LiveStreamScreen::onEnter() {
     rotation_ = ui_orientation_current();
     mode_ = UiMode::Bars;
     online_ = false;
+    ended_at_us_ = 0;
+    last_pts_us_.store(0);
     state_.store(StreamState::Offline);
     {
         std::lock_guard<std::mutex> guard(stream_lock_);
@@ -331,6 +333,8 @@ void LiveStreamScreen::onExit() {
         sram_acquired_ = false;
     }
     online_ = false;
+    ended_at_us_ = 0;
+    last_pts_us_.store(0);
     state_.store(StreamState::Offline);
     wifi::manager().set_power_save(wifi::PowerSave::Default);
     media_cache_start();
@@ -387,6 +391,8 @@ bool LiveStreamScreen::startStream(std::string *error) {
     width_.store(0);
     height_.store(0);
     fps_.store(0);
+    last_pts_us_.store(0);
+    ended_at_us_ = 0;
     clock_.reset();
     {
         std::lock_guard<std::mutex> guard(stream_lock_);
@@ -607,6 +613,7 @@ void LiveStreamScreen::beginGeneration(StreamState state) {
     width_.store(0);
     height_.store(0);
     fps_.store(0);
+    if (state != StreamState::Ended) last_pts_us_.store(0);
     const uint32_t generation = generation_.fetch_add(1) + 1;
     state_.store(state);
     Reset reset = { generation };
@@ -654,7 +661,14 @@ void LiveStreamScreen::rxLoop() {
         const bool failed = serveClient(fd);
         closeClient();
         if (!stream_quit_.load()) {
-            beginGeneration(failed ? StreamState::Error : StreamState::Listening);
+            const StreamState prior = state_.load();
+            if (!failed && prior == StreamState::Playing) {
+                ended_at_us_ = esp_timer_get_time();
+                beginGeneration(StreamState::Ended);
+            } else {
+                beginGeneration(prior == StreamState::Error || failed ? StreamState::Error
+                                                                      : StreamState::Listening);
+            }
         }
     }
 }
@@ -680,6 +694,21 @@ bool LiveStreamScreen::discardPayload(uint32_t bytes) {
     while (bytes) {
         const std::size_t chunk = bytes < sizeof(discarded) ? bytes : sizeof(discarded);
         if (!readExact(client_fd_.load(), discarded, chunk)) return false;
+        bytes -= static_cast<uint32_t>(chunk);
+    }
+    return true;
+}
+
+bool LiveStreamScreen::readPayloadText(int fd, uint32_t bytes, std::string *out) {
+    out->clear();
+    char buffer[512];
+    while (bytes) {
+        const std::size_t chunk = bytes < sizeof(buffer) ? bytes : sizeof(buffer);
+        if (!readExact(fd, buffer, chunk)) return false;
+        if (out->size() < 1024) {
+            const std::size_t room = 1024 - out->size();
+            out->append(buffer, chunk < room ? chunk : room);
+        }
         bytes -= static_cast<uint32_t>(chunk);
     }
     return true;
@@ -719,10 +748,12 @@ bool LiveStreamScreen::serveClient(int fd) {
         case live_stream::PacketKind::SessionEnd:
             if (!discardPayload(header.payload_bytes)) return false;
             return false;
-        case live_stream::PacketKind::SessionError:
-            if (!discardPayload(header.payload_bytes)) return false;
-            setError("Sender reported a session error");
+        case live_stream::PacketKind::SessionError: {
+            std::string detail;
+            if (!readPayloadText(fd, header.payload_bytes, &detail)) return false;
+            setError(detail.empty() ? "Sender reported a session error" : detail);
             return true;
+        }
         case live_stream::PacketKind::AudioPcmS16le:
             if (!receiveAudio(header)) return false;
             break;
@@ -797,6 +828,7 @@ bool LiveStreamScreen::receiveVideo(const live_stream::PacketHeader &header) {
     width_.store(header.width);
     height_.store(header.height);
     fps_.store(header.format);
+    if (header.pts_us > last_pts_us_.load()) last_pts_us_.store(header.pts_us);
     {
         std::lock_guard<std::mutex> guard(stream_lock_);
         stream_error_.clear();
@@ -858,6 +890,7 @@ bool LiveStreamScreen::receiveAudio(const live_stream::PacketHeader &header) {
         audio_dropped_.fetch_add(1);
         return true;
     }
+    if (header.pts_us > last_pts_us_.load()) last_pts_us_.store(header.pts_us);
     state_.store(StreamState::Playing);
     return true;
 }
@@ -1002,6 +1035,16 @@ std::string LiveStreamScreen::streamError() const {
 }
 
 void LiveStreamScreen::tick() {
+    if (state_.load() == StreamState::Ended) {
+        refresh();
+        if (ended_at_us_ && esp_timer_get_time() - ended_at_us_ > 1500000) {
+            ended_at_us_ = 0;
+            lv_async_call([this] {
+                if (s_active == this) screen_manager.pop();
+            });
+        }
+        return;
+    }
     refresh();
     if (mode_ != UiMode::Bars || state_.load() != StreamState::Playing) return;
     if (lv_display_get_inactive_time(nullptr) < kAutoHideMs) return;
@@ -1035,6 +1078,8 @@ void LiveStreamScreen::refresh() {
         message = "Listening on " + status.ip + ":5088";
     } else if (stream_state == StreamState::Connecting) {
         message = "Sender connected\nWaiting for video";
+    } else if (stream_state == StreamState::Ended) {
+        message = "Playback finished\nReturning to Hygge shelf";
     } else if (stream_state == StreamState::Error) {
         message = stream_error.empty() ? "Live stream error" : stream_error;
     } else if (!presenter_error.empty()) {
@@ -1067,18 +1112,27 @@ void LiveStreamScreen::refresh() {
         lv_obj_set_hidden(message_label_, playing);
     }
 
-    char detail[96];
-    if (playing && width_.load()) {
+    char detail[128];
+    char elapsed[16] = "0:00";
+    media_format_time(elapsed, sizeof(elapsed), last_pts_us_.load() / 1000000);
+    if (stream_state == StreamState::Ended) {
+        std::snprintf(detail, sizeof(detail), "Finished %s / vdrop %u adrop %u", elapsed,
+                      (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load());
+    } else if (playing && width_.load()) {
         const uint32_t fps = fps_.load();
         if (fps) {
-            std::snprintf(detail, sizeof(detail), "%ux%u / %u fps / vdrop %u adrop %u",
-                          (unsigned)width_.load(), (unsigned)height_.load(), (unsigned)fps,
-                          (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load());
+            std::snprintf(detail, sizeof(detail), "%s / %ux%u / %u fps / vdrop %u adrop %u",
+                          elapsed, (unsigned)width_.load(), (unsigned)height_.load(),
+                          (unsigned)fps, (unsigned)video_dropped_.load(),
+                          (unsigned)audio_dropped_.load());
         } else {
-            std::snprintf(detail, sizeof(detail), "%ux%u / vdrop %u adrop %u",
+            std::snprintf(detail, sizeof(detail), "%s / %ux%u / vdrop %u adrop %u", elapsed,
                           (unsigned)width_.load(), (unsigned)height_.load(),
                           (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load());
         }
+    } else if (playing) {
+        std::snprintf(detail, sizeof(detail), "%s / vdrop %u adrop %u", elapsed,
+                      (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load());
     } else {
         std::snprintf(detail, sizeof(detail), "TCP :5088 / vdrop %u adrop %u",
                       (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load());

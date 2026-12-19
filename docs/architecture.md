@@ -120,12 +120,30 @@ a bigger I2S ring internal SRAM, so neither is used.
 
 `HyggeShelfScreen` is the boot screen of the adult handheld. It fetches the
 host station manifest (`192.168.31.242:5090/manifest`), retries while Wi-Fi is
-coming up, and renders two tabs: Videos and Stories. Selecting a row POSTs its
-opaque id and the device's Wi-Fi IP to `/play`, then pushes `LiveStreamScreen`
-to receive the host's stream. The host resolves stories to ordered page concat
-plus poster, and videos to yt-dlp sources; the device never sees provider URLs
-or filesystem paths. The upstream Media Player settings screens remain in the
-tree for maintenance but are no longer the startup surface.
+coming up, and renders two tabs: Videos and Stories. Each row carries a
+120x68 RGB565 thumbnail fetched from the station's `/poster?id=` endpoint
+(cached on the host; missing posters simply leave the text row), a single-line
+ellipsized title and a subtitle. A Settings button pushes the upstream Home
+screen in embedded mode, and a Wi-Fi button opens it straight on the Wi-Fi
+page, so Wi-Fi/display/sound settings stay reachable, with the top-left back
+button returning to the shelf.
+
+Selecting anywhere on a row POSTs its opaque id and the device's Wi-Fi IP to
+`/play`, then pushes `LiveStreamScreen` to receive the host's stream. The
+station answers 202 immediately and resolves in a worker: stories become an
+ordered page concat plus poster, videos resolve through yt-dlp with
+`--remote-components ejs:github` and optional browser cookies, and ffmpeg gets
+`-http_proxy` from the host environment for remote URLs. A resolution or
+connection failure is sent back as a `T5M1` SessionError whose text the device
+shows on screen; the device never sees provider URLs or filesystem paths.
+Player bars show elapsed media PTS with drop counters, and a normal stream end
+shows "Playback finished" before returning to the shelf automatically. The
+upstream Media Player settings screens remain in the tree for maintenance but
+are no longer the startup surface.
+
+The font chain uses the combined NotoSansCJK subset (see
+[`fonts.md`](fonts.md)) so Traditional/Simplified Chinese Hygge titles and
+Japanese file names render without placeholder boxes.
 
 ## Orientation
 

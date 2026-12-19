@@ -16,7 +16,10 @@
 
 class HomeScreen : public Screen {
 public:
+    explicit HomeScreen(bool return_to_shelf = false, bool initial_wifi = false)
+        : return_to_shelf_(return_to_shelf), initial_wifi_(initial_wifi) {}
     void build() override;
+    void onEnter() override;
     void onAppear() override;
     void onDisappear() override;
     void push(std::shared_ptr<HomePage> page);
@@ -39,6 +42,9 @@ private:
     };
     static const MenuItem kMenu[];
 
+    bool return_to_shelf_ = false;
+    bool initial_wifi_ = false;
+    bool initial_page_opened_ = false;
     std::vector<std::shared_ptr<HomePage>> stack_;
     std::optional<MenuId> selected_;
     bool landscape_ = false;

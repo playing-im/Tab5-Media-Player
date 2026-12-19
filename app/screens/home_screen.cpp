@@ -124,6 +124,17 @@ void HomeScreen::refresh_menu() {
     }
 }
 
+void HomeScreen::onEnter() {
+    if (!initial_wifi_ || initial_page_opened_) return;
+    initial_page_opened_ = true;
+    for (const MenuItem &item : kMenu) {
+        if (item.id == MenuId::Wifi) {
+            select(item);
+            break;
+        }
+    }
+}
+
 void HomeScreen::onAppear() {
     if (visible_) visible_->on_appear();
 }
@@ -173,7 +184,12 @@ void HomeScreen::layout() {
 
 void HomeScreen::build_menu() {
     auto navigation = lv_navigation_create(menu_pane_);
-    lv_navigation_title_create(navigation, "Media Player");
+    if (return_to_shelf_) {
+        lv_navigation_back_create(navigation, "Hygge",
+                                  [](lv_event_t *) { screen_manager.pop(); });
+    } else {
+        lv_navigation_title_create(navigation, "Media Player");
+    }
 
     menu_contents_ = lv_spacer_create(menu_pane_, LV_PCT(100), LV_SIZE_CONTENT, 1);
     lv_obj_set_flex_flow(menu_contents_, LV_FLEX_FLOW_COLUMN);

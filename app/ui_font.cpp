@@ -14,8 +14,8 @@
 namespace {
 
 struct UiFonts {
-    PackedFont body_jp{noto_sans_jp_24};
-    PackedFont title_jp{noto_sans_jp_38};
+    PackedFont body_jp{noto_sans_cjk_24};
+    PackedFont title_jp{noto_sans_cjk_38};
     lv_font_t body{};
     lv_font_t title{};
 };

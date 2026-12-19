@@ -28,7 +28,7 @@ public:
 
 private:
     enum class UiMode : uint8_t { Hidden, Bars, Settings };
-    enum class StreamState : uint8_t { Offline, Listening, Connecting, Playing, Error };
+    enum class StreamState : uint8_t { Offline, Listening, Connecting, Playing, Ended, Error };
     enum class SlotState : uint8_t { Free, Receiving, Queued, Pump, Presented };
 
     static constexpr std::size_t kSlots = 4;
@@ -89,6 +89,7 @@ private:
     bool serveClient(int fd);
     bool readExact(int fd, void *data, std::size_t bytes);
     bool discardPayload(uint32_t bytes);
+    bool readPayloadText(int fd, uint32_t bytes, std::string *out);
     bool receiveVideo(const live_stream::PacketHeader &header);
     bool receiveAudio(const live_stream::PacketHeader &header);
     bool acquireSlot(int64_t due_us, int *slot);
@@ -124,6 +125,8 @@ private:
     std::atomic<uint32_t> width_{ 0 };
     std::atomic<uint32_t> height_{ 0 };
     std::atomic<uint32_t> fps_{ 0 };
+    std::atomic<int64_t> last_pts_us_{ 0 };
+    int64_t ended_at_us_ = 0;
     std::atomic<StreamState> state_{ StreamState::Offline };
     bool stream_active_ = false;
     bool rx_started_ = false;

@@ -4,6 +4,8 @@
 #include "screen.hpp"
 #include "widgets.hpp"
 
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -11,19 +13,27 @@ class HyggeShelfScreen : public Screen {
 public:
     void build() override;
     void onEnter() override;
+    void onAppear() override;
     void onExit() override;
 
 private:
+    struct Poster {
+        lv_image_dsc_t dsc{};
+        std::vector<uint8_t> pixels;
+    };
+
     struct Item {
         std::string id;
         std::string title;
         std::string subtitle;
         bool story = false;
+        std::shared_ptr<Poster> poster;
     };
 
     void load_manifest();
     void rebuild_list();
     void select_tab(int tab);
+    void open_settings();
     void play(const Item &item);
     static bool http_call(const char *method, const char *path, const char *body,
                           std::string *response);
