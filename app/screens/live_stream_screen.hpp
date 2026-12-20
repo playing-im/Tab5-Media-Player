@@ -5,6 +5,7 @@
 #include "live/live_stream_protocol.hpp"
 #include "screen_manager.hpp"
 #include "widgets.hpp"
+#include "watching_loader.hpp"
 #include "bsp_types.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -148,6 +149,7 @@ private:
     lv_obj_t *title_label_ = nullptr;
     lv_obj_t *message_label_ = nullptr;
     lv_obj_t *detail_label_ = nullptr;
+    WatchingLoader loader_;
     lv_timer_t *timer_ = nullptr;
     std::string shown_title_;
     std::string shown_message_;

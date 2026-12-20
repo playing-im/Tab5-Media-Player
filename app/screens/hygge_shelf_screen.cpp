@@ -8,6 +8,9 @@
 #include "settings.hpp"
 #include "ui_font.hpp"
 #include "wifi_manager.hpp"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_heap_caps.h"
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -151,18 +154,18 @@ const HyggeShelfScreen::Palette &HyggeShelfScreen::palette() const {
 }
 
 int HyggeShelfScreen::page_size() const {
-    return tab_ == 1 ? 5 : 10;
+    return tab_ == 2 ? 5 : 10;
 }
 
 const std::vector<HyggeShelfScreen::Item> &HyggeShelfScreen::current_items() const {
-    if (tab_ == 1) return stories_;
-    if (tab_ == 2) return local_;
+    if (tab_ == 1) return local_;
+    if (tab_ == 2) return stories_;
     return videos_;
 }
 
 std::vector<HyggeShelfScreen::Item> &HyggeShelfScreen::current_items() {
-    if (tab_ == 1) return stories_;
-    if (tab_ == 2) return local_;
+    if (tab_ == 1) return local_;
+    if (tab_ == 2) return stories_;
     return videos_;
 }
 
@@ -184,45 +187,13 @@ void HyggeShelfScreen::build() {
 
     toolbar_ = plain_container(root_);
     lv_obj_set_size(toolbar_, LV_PCT(100), 56);
-    lv_obj_set_flex_flow(toolbar_, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(toolbar_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(toolbar_, 10, 0);
 
-    lv_obj_t *tabs = plain_container(toolbar_);
-    lv_obj_set_size(tabs, LV_SIZE_CONTENT, 56);
-    lv_obj_set_flex_flow(tabs, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(tabs, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(tabs, 10, 0);
-
-    auto make_tab = [&](int index, const char *icon) {
-        lv_obj_t *button = card_button(tabs, p.card, 16);
-        lv_obj_set_size(button, 106, 56);
-        lv_obj_set_flex_flow(button, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(button, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_column(button, 7, 0);
-        lv_obj_t *icon_label = lv_label_create(button);
-        lv_label_set_text(icon_label, icon);
-        lv_obj_set_style_text_font(icon_label, &icon_36, 0);
-        lv_obj_t *count_label = lv_label_create(button);
-        lv_label_set_text(count_label, "0");
-        lv_obj_set_style_text_font(count_label, body_font(), 0);
-        lv_obj_add_event_fn(button, LV_EVENT_CLICKED, [this, index](lv_event_t *) {
-            select_tab(index);
-        });
-        tab_buttons_[index] = button;
-        tab_icons_[index] = icon_label;
-        tab_counts_[index] = count_label;
-    };
-    make_tab(0, TABLER_MOVIE);
-    make_tab(1, TABLER_BOOK);
-    make_tab(2, TABLER_FOLDER_FILLED);
-
+    // Centered layer spans the whole toolbar independently of the tab and
+    // action groups, so paging arrows and status sit on the screen's centre.
     lv_obj_t *center_slot = plain_container(toolbar_);
-    lv_obj_set_height(center_slot, 56);
-    lv_obj_set_flex_grow(center_slot, 1);
+    lv_obj_set_size(center_slot, LV_PCT(100), 56);
+    lv_obj_align(center_slot, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_clickable(center_slot, false);
     lv_obj_set_flex_flow(center_slot, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(center_slot, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -260,8 +231,42 @@ void HyggeShelfScreen::build() {
     lv_obj_set_style_text_font(page_label_, body_font(), 0);
     page_next_ = make_page_button(TABLER_CIRCLE_ARROW_RIGHT, 1, &page_next_icon_);
 
+    lv_obj_t *tabs = plain_container(toolbar_);
+    lv_obj_set_size(tabs, LV_SIZE_CONTENT, 56);
+    lv_obj_align(tabs, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_set_flex_flow(tabs, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(tabs, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(tabs, 10, 0);
+
+    auto make_tab = [&](int index, const char *icon) {
+        lv_obj_t *button = card_button(tabs, p.card, 16);
+        lv_obj_set_size(button, 106, 56);
+        lv_obj_set_flex_flow(button, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(button, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(button, 7, 0);
+        lv_obj_t *icon_label = lv_label_create(button);
+        lv_label_set_text(icon_label, icon);
+        lv_obj_set_style_text_font(icon_label, &icon_36, 0);
+        lv_obj_t *count_label = lv_label_create(button);
+        lv_label_set_text(count_label, "0");
+        lv_obj_set_style_text_font(count_label, body_font(), 0);
+        lv_obj_add_event_fn(button, LV_EVENT_CLICKED, [this, index](lv_event_t *) {
+            select_tab(index);
+        });
+        tab_buttons_[index] = button;
+        tab_icons_[index] = icon_label;
+        tab_counts_[index] = count_label;
+    };
+    // Tabs: Videos, Local, Stories.
+    make_tab(0, TABLER_MOVIE);
+    make_tab(1, TABLER_FOLDER_FILLED);
+    make_tab(2, TABLER_BOOK);
+
     lv_obj_t *right_group = plain_container(toolbar_);
     lv_obj_set_size(right_group, LV_SIZE_CONTENT, 56);
+    lv_obj_align(right_group, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_obj_set_flex_flow(right_group, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(right_group, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -301,6 +306,12 @@ void HyggeShelfScreen::build() {
     lv_obj_set_flex_align(list_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(list_, 14, 0);
+
+    loader_ = watching_loader_create(root_, p.bg, p.text, p.muted);
+    lv_obj_set_floating(loader_.root, true);
+    lv_obj_align(loader_.root, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_hidden(loader_.root, true);
+    watching_loader_set_active(loader_, false);
     apply_theme();
 }
 
@@ -326,6 +337,7 @@ void HyggeShelfScreen::apply_theme() {
     if (page_prev_) lv_obj_set_style_bg_color(page_prev_, lv_color_hex(p.card), 0);
     if (page_next_) lv_obj_set_style_bg_color(page_next_, lv_color_hex(p.card), 0);
     if (page_label_) lv_obj_set_style_text_color(page_label_, lv_color_hex(p.text), 0);
+    if (loader_.root) watching_loader_apply_theme(loader_, p.bg, p.text, p.muted);
     if (status_label_) {
         const bool loading = status_.rfind("Loading", 0) == 0;
         lv_obj_set_style_text_color(status_label_,
@@ -343,7 +355,7 @@ void HyggeShelfScreen::toggle_theme() {
 }
 
 void HyggeShelfScreen::onEnter() {
-    if (!loaded_) load_manifest();
+    if (!loaded_) start_loading();
     rebuild_list();
     if (!loaded_ && !retry_timer_) {
         retry_timer_ = lv_timer_create([](lv_timer_t *timer) {
@@ -352,21 +364,14 @@ void HyggeShelfScreen::onEnter() {
                 lv_timer_pause(timer);
                 return;
             }
-            self->load_manifest();
-            self->rebuild_list();
-            if (self->loaded_) lv_timer_pause(timer);
+            self->start_loading();
         }, 2500, this);
     }
 }
 
 void HyggeShelfScreen::onAppear() {
     if (!loaded_) {
-        load_manifest();
-        if (loaded_ && retry_timer_) {
-            lv_timer_pause(retry_timer_);
-            lv_timer_delete(retry_timer_);
-            retry_timer_ = nullptr;
-        }
+        if (!loading_) start_loading();
     } else {
         status_.clear();
     }
@@ -432,15 +437,34 @@ bool HyggeShelfScreen::http_call(const char *method, const char *path, const cha
            headers.find(" 202 ") != std::string::npos;
 }
 
-void HyggeShelfScreen::load_manifest() {
-    videos_.clear();
-    stories_.clear();
-    local_.clear();
-    pages_[0] = pages_[1] = pages_[2] = 0;
+void HyggeShelfScreen::attach_poster(Item &item, uint16_t width, uint16_t height) {
+    std::string response;
+    const std::string path = "/poster?id=" + item.id + "&w=" + std::to_string(width) +
+                             "&h=" + std::to_string(height);
+    if (!http_call("GET", path.c_str(), nullptr, &response)) return;
+    const std::size_t expected = static_cast<std::size_t>(width) * height * 2;
+    if (response.size() != expected) return;
+    auto poster = std::make_shared<Poster>();
+    poster->width = width;
+    poster->height = height;
+    poster->pixels.resize(expected);
+    std::memcpy(poster->pixels.data(), response.data(), expected);
+    poster->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    poster->dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    poster->dsc.header.w = width;
+    poster->dsc.header.h = height;
+    poster->dsc.header.stride = width * 2;
+    poster->dsc.data = poster->pixels.data();
+    poster->dsc.data_size = expected;
+    item.poster = std::move(poster);
+}
+
+std::shared_ptr<HyggeShelfScreen::LoadedShelf> HyggeShelfScreen::fetch_shelf() {
+    auto shelf = std::make_shared<LoadedShelf>();
     std::string body;
     if (!http_call("GET", "/manifest", nullptr, &body)) {
-        status_ = "Start the Hygge station on 192.168.31.242:5090";
-        return;
+        shelf->status = "Start the Hygge station on 192.168.31.242:5090";
+        return shelf;
     }
     for (const std::string &row : json_objects(body, "videos")) {
         Item item;
@@ -449,7 +473,7 @@ void HyggeShelfScreen::load_manifest() {
         item.subtitle = json_string(row, "author");
         if (item.title.empty()) item.title = "Untitled";
         if (item.subtitle.empty()) item.subtitle = "Hygge";
-        if (!item.id.empty()) videos_.push_back(std::move(item));
+        if (!item.id.empty()) shelf->videos.push_back(std::move(item));
     }
     for (const std::string &row : json_objects(body, "local")) {
         Item item;
@@ -460,7 +484,7 @@ void HyggeShelfScreen::load_manifest() {
         item.subtitle = (author.empty() ? "Infuse" : author) + " · " +
                         (kind == "episode" ? "Episode" : "Local");
         if (item.title.empty()) item.title = "Untitled";
-        if (!item.id.empty()) local_.push_back(std::move(item));
+        if (!item.id.empty()) shelf->local.push_back(std::move(item));
     }
     for (const std::string &row : json_objects(body, "stories")) {
         Item item;
@@ -470,38 +494,81 @@ void HyggeShelfScreen::load_manifest() {
         const int pages = json_int(row, "page_count", 0);
         item.subtitle = std::to_string(pages) + " pages";
         item.story = true;
-        if (!item.id.empty()) stories_.push_back(std::move(item));
+        if (!item.id.empty()) shelf->stories.push_back(std::move(item));
     }
-    if (videos_.empty() && local_.empty() && stories_.empty()) {
-        status_ = "Shelf is empty";
+    if (shelf->videos.empty() && shelf->local.empty() && shelf->stories.empty()) {
+        shelf->status = "Shelf is empty";
+        return shelf;
+    }
+    for (Item &item : shelf->videos) attach_poster(item, kVideoPosterWidth, kVideoPosterHeight);
+    for (Item &item : shelf->local) attach_poster(item, kVideoPosterWidth, kVideoPosterHeight);
+    for (Item &item : shelf->stories) attach_poster(item, kStoryPosterWidth, kStoryPosterHeight);
+    shelf->ok = true;
+    return shelf;
+}
+
+void HyggeShelfScreen::load_task(void *arg) {
+    auto *context = static_cast<LoadTaskContext *>(arg);
+    const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
+    delete context;
+    auto result = fetch_shelf();
+    lv_lock();
+    lv_async_call([weak, result] {
+        if (auto self = weak.lock()) self->finish_loading(result);
+    });
+    lv_unlock();
+#ifdef ESP_PLATFORM
+    vTaskDeleteWithCaps(nullptr);
+#else
+    vTaskDelete(nullptr);
+#endif
+}
+
+void HyggeShelfScreen::start_loading() {
+    if (loaded_ || loading_) return;
+    loading_ = true;
+    status_.clear();
+    if (loader_.root) {
+        lv_obj_set_hidden(loader_.root, false);
+        watching_loader_set_caption(loader_, "Loading...");
+        watching_loader_set_active(loader_, true);
+    }
+    auto self = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
+    auto *context = new LoadTaskContext{ self };
+#ifdef ESP_PLATFORM
+    const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
+        load_task, "shelf_load", 12288, context, 2, nullptr, tskNO_AFFINITY,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    const BaseType_t created = xTaskCreate(load_task, "shelf_load", 12288, context, 2, nullptr);
+#endif
+    if (created != pdPASS) {
+        delete context;
+        loading_ = false;
+        status_ = "Could not start the shelf loader";
+        if (loader_.root) watching_loader_set_caption(loader_, status_.c_str());
+    }
+}
+
+void HyggeShelfScreen::finish_loading(std::shared_ptr<LoadedShelf> result) {
+    loading_ = false;
+    if (!result || !result->ok) {
+        status_ = result && !result->status.empty() ? result->status : "Could not load the Hygge shelf";
+        if (loader_.root) watching_loader_set_caption(loader_, status_.c_str());
         return;
     }
-    auto attach_poster = [](Item &item, uint16_t width, uint16_t height) {
-        std::string response;
-        const std::string path = "/poster?id=" + item.id + "&w=" + std::to_string(width) +
-                                 "&h=" + std::to_string(height);
-        if (!http_call("GET", path.c_str(), nullptr, &response)) return;
-        const std::size_t expected = static_cast<std::size_t>(width) * height * 2;
-        if (response.size() != expected) return;
-        auto poster = std::make_shared<Poster>();
-        poster->width = width;
-        poster->height = height;
-        poster->pixels.resize(expected);
-        std::memcpy(poster->pixels.data(), response.data(), expected);
-        poster->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-        poster->dsc.header.cf = LV_COLOR_FORMAT_RGB565;
-        poster->dsc.header.w = width;
-        poster->dsc.header.h = height;
-        poster->dsc.header.stride = width * 2;
-        poster->dsc.data = poster->pixels.data();
-        poster->dsc.data_size = expected;
-        item.poster = std::move(poster);
-    };
-    for (Item &item : videos_) attach_poster(item, kVideoPosterWidth, kVideoPosterHeight);
-    for (Item &item : local_) attach_poster(item, kVideoPosterWidth, kVideoPosterHeight);
-    for (Item &item : stories_) attach_poster(item, kStoryPosterWidth, kStoryPosterHeight);
+    videos_ = std::move(result->videos);
+    local_ = std::move(result->local);
+    stories_ = std::move(result->stories);
+    pages_[0] = pages_[1] = pages_[2] = 0;
     status_.clear();
     loaded_ = true;
+    if (retry_timer_) {
+        lv_timer_delete(retry_timer_);
+        retry_timer_ = nullptr;
+    }
+    watching_loader_destroy(loader_);
+    rebuild_list();
 }
 
 void HyggeShelfScreen::select_tab(int tab) {
@@ -522,8 +589,8 @@ void HyggeShelfScreen::rebuild_toolbar() {
     const Palette &p = palette();
     const int counts[3] = {
         static_cast<int>(videos_.size()),
-        static_cast<int>(stories_.size()),
         static_cast<int>(local_.size()),
+        static_cast<int>(stories_.size()),
     };
     for (int i = 0; i < 3; i++) {
         const bool active = i == tab_;
@@ -604,7 +671,7 @@ void HyggeShelfScreen::rebuild_list() {
     const int end = std::min<int>(start + size, items.size());
     const int32_t line_height = lv_font_get_line_height(body_font());
 
-    if (tab_ == 1) {
+    if (tab_ == 2) {
         for (int i = start; i < end; i++) {
             const Item &item = items[static_cast<std::size_t>(i)];
             lv_obj_t *card = card_button(list_, p.card, 20);
@@ -706,7 +773,6 @@ void HyggeShelfScreen::play(const Item &item) {
         rebuild_list();
         return;
     }
-    if (status_label_) lv_label_set_text(status_label_, "Starting playback...");
     const std::string payload = "{\"id\":\"" + item.id + "\",\"device_ip\":\"" + wifi.ip + "\"}";
     std::string response;
     if (!http_call("POST", "/play", payload.c_str(), &response)) {

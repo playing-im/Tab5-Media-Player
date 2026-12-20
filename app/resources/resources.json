@@ -11,6 +11,150 @@
       "format": "RGB565A8",
       "width": 56,
       "height": 56
+    },
+    "watching_mark_00": {
+      "file": "images/watching-mark-00.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_01": {
+      "file": "images/watching-mark-01.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_02": {
+      "file": "images/watching-mark-02.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_03": {
+      "file": "images/watching-mark-03.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_04": {
+      "file": "images/watching-mark-04.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_05": {
+      "file": "images/watching-mark-05.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_06": {
+      "file": "images/watching-mark-06.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_07": {
+      "file": "images/watching-mark-07.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_08": {
+      "file": "images/watching-mark-08.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_09": {
+      "file": "images/watching-mark-09.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_10": {
+      "file": "images/watching-mark-10.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_11": {
+      "file": "images/watching-mark-11.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_12": {
+      "file": "images/watching-mark-12.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_13": {
+      "file": "images/watching-mark-13.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_14": {
+      "file": "images/watching-mark-14.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_15": {
+      "file": "images/watching-mark-15.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_16": {
+      "file": "images/watching-mark-16.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_17": {
+      "file": "images/watching-mark-17.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_18": {
+      "file": "images/watching-mark-18.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_19": {
+      "file": "images/watching-mark-19.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_20": {
+      "file": "images/watching-mark-20.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_21": {
+      "file": "images/watching-mark-21.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_22": {
+      "file": "images/watching-mark-22.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
+    },
+    "watching_mark_23": {
+      "file": "images/watching-mark-23.png",
+      "format": "RGB565A8",
+      "width": 120,
+      "height": 120
     }
   },
   "font": {

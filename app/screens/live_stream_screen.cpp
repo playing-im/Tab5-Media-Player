@@ -127,6 +127,7 @@ bool LiveStreamScreen::openOverlay() {
 
 void LiveStreamScreen::closeOverlay() {
     if (!ui_) return;
+    watching_loader_destroy(loader_);
     display_manager.delete_display(ui_);
     ui_ = nullptr;
     top_bar_ = nullptr;
@@ -139,6 +140,7 @@ void LiveStreamScreen::closeOverlay() {
 
 void LiveStreamScreen::buildUi() {
     lv_obj_t *screen = lv_display_get_screen_active(ui_);
+    watching_loader_destroy(loader_);
     lv_obj_clean(screen);
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
@@ -157,7 +159,10 @@ void LiveStreamScreen::buildUi() {
         requestMode(mode_ == UiMode::Hidden ? UiMode::Bars : UiMode::Hidden);
     });
 
+    loader_ = watching_loader_create(screen, 0x000000, 0xFFFFFF, 0x9A9A9A);
+
     message_label_ = lv_label_create(screen);
+    lv_label_set_text(message_label_, "");
     lv_obj_set_width(message_label_, lv_pct(80));
     lv_obj_set_style_text_align(message_label_, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_bg_opa(message_label_, LV_OPA_TRANSP, 0);
@@ -1099,14 +1104,15 @@ void LiveStreamScreen::refresh() {
     const std::string presenter_error = presenter_started_ ? video_presenter_error() : std::string();
     const bool playing = stream_state == StreamState::Playing && presenter_error.empty();
 
+    const bool show_loader =
+        online && presenter_error.empty() &&
+        (stream_state == StreamState::Listening || stream_state == StreamState::Connecting);
     std::string title = kTitle;
     std::string message;
     if (!online) {
         message = status.state == wifi::State::Off ? "Wi-Fi is off" : "Not connected to Wi-Fi";
-    } else if (stream_state == StreamState::Listening) {
-        message = "Listening on " + status.ip + ":5088";
-    } else if (stream_state == StreamState::Connecting) {
-        message = "Sender connected\nWaiting for video";
+    } else if (show_loader) {
+        message.clear();
     } else if (stream_state == StreamState::Ended) {
         message = "Playback finished\nReturning to Hygge shelf";
     } else if (stream_state == StreamState::Error) {
@@ -1132,6 +1138,10 @@ void LiveStreamScreen::refresh() {
         lv_obj_set_style_text_color(title_label_, message.empty() ? lv_color_white()
                                                                   : lv_color_hex(kMessageColor), 0);
         media_top_bar_fit_title(top_bar_, title_label_);
+    }
+    if (loader_.root) {
+        lv_obj_set_hidden(loader_.root, !show_loader);
+        watching_loader_set_active(loader_, show_loader);
     }
     if (message_label_) {
         if (message != shown_message_) {

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "screen.hpp"
+#include "watching_loader.hpp"
 #include "widgets.hpp"
 
 #include <cstdint>
@@ -32,6 +33,18 @@ private:
         std::shared_ptr<Poster> poster;
     };
 
+    struct LoadedShelf {
+        std::vector<Item> videos;
+        std::vector<Item> local;
+        std::vector<Item> stories;
+        std::string status;
+        bool ok = false;
+    };
+
+    struct LoadTaskContext {
+        std::weak_ptr<HyggeShelfScreen> weak;
+    };
+
     struct Palette {
         uint32_t bg;
         uint32_t card;
@@ -42,7 +55,11 @@ private:
         uint32_t error;
     };
 
-    void load_manifest();
+    void start_loading();
+    void finish_loading(std::shared_ptr<LoadedShelf> result);
+    static void load_task(void *arg);
+    static std::shared_ptr<LoadedShelf> fetch_shelf();
+    static void attach_poster(Item &item, uint16_t width, uint16_t height);
     void rebuild_list();
     void rebuild_toolbar();
     void apply_theme();
@@ -64,6 +81,7 @@ private:
     std::vector<Item> local_;
     int pages_[3] = { 0, 0, 0 };
     bool loaded_ = false;
+    bool loading_ = false;
     bool dark_ = false;
     int tab_ = 0;
     std::string status_;
@@ -85,5 +103,6 @@ private:
     lv_obj_t *settings_icon_ = nullptr;
     lv_obj_t *avatar_ = nullptr;
     lv_obj_t *list_ = nullptr;
+    WatchingLoader loader_;
     lv_timer_t *retry_timer_ = nullptr;
 };
