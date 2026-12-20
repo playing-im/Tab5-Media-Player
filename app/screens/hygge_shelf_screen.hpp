@@ -110,7 +110,6 @@ private:
     lv_obj_t *toolbar_ = nullptr;
     lv_obj_t *tabs_ = nullptr;
     lv_obj_t *playlist_header_ = nullptr;
-    lv_obj_t *playlist_back_ = nullptr;
     lv_obj_t *playlist_back_icon_ = nullptr;
     lv_obj_t *playlist_title_label_ = nullptr;
     lv_obj_t *tab_buttons_[3] = {};

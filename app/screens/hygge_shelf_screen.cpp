@@ -271,23 +271,24 @@ void HyggeShelfScreen::build() {
     make_tab(1, TABLER_INFUSE);
     make_tab(2, TABLER_BOOK);
 
-    playlist_header_ = plain_container(toolbar_);
+    playlist_header_ = card_button(toolbar_, p.card, 28);
     lv_obj_set_size(playlist_header_, LV_SIZE_CONTENT, 56);
     lv_obj_align(playlist_header_, LV_ALIGN_LEFT_MID, 0, 0);
     lv_obj_set_flex_flow(playlist_header_, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(playlist_header_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(playlist_header_, 10, 0);
-    playlist_back_ = card_button(playlist_header_, p.card, 23);
-    lv_obj_set_size(playlist_back_, 46, 46);
-    playlist_back_icon_ = lv_label_create(playlist_back_);
-    lv_label_set_text(playlist_back_icon_, TABLER_CHEVRON_LEFT);
-    lv_obj_set_style_text_font(playlist_back_icon_, &icon_36, 0);
-    lv_obj_center(playlist_back_icon_);
-    lv_obj_add_event_fn(playlist_back_, LV_EVENT_CLICKED, [this](lv_event_t *) {
+    lv_obj_set_style_pad_hor(playlist_header_, 12, 0);
+    lv_obj_set_style_pad_column(playlist_header_, 8, 0);
+    lv_obj_set_ext_click_area(playlist_header_, 6);
+    lv_obj_add_event_fn(playlist_header_, LV_EVENT_CLICKED, [this](lv_event_t *) {
         close_collection();
     });
+    playlist_back_icon_ = lv_label_create(playlist_header_);
+    lv_obj_set_clickable(playlist_back_icon_, false);
+    lv_label_set_text(playlist_back_icon_, TABLER_CHEVRON_LEFT);
+    lv_obj_set_style_text_font(playlist_back_icon_, &icon_36, 0);
     playlist_title_label_ = lv_label_create(playlist_header_);
+    lv_obj_set_clickable(playlist_title_label_, false);
     lv_obj_set_width(playlist_title_label_, 330);
     lv_label_set_long_mode(playlist_title_label_, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_font(playlist_title_label_, body_font(), 0);
@@ -392,7 +393,10 @@ void HyggeShelfScreen::apply_theme() {
     if (page_prev_) lv_obj_set_style_bg_color(page_prev_, lv_color_hex(p.card), 0);
     if (page_next_) lv_obj_set_style_bg_color(page_next_, lv_color_hex(p.card), 0);
     if (page_label_) lv_obj_set_style_text_color(page_label_, lv_color_hex(p.text), 0);
-    if (playlist_back_) lv_obj_set_style_bg_color(playlist_back_, lv_color_hex(p.card), 0);
+    if (playlist_header_) {
+        lv_obj_set_style_bg_color(playlist_header_, lv_color_hex(p.card), 0);
+        lv_obj_set_style_bg_opa(playlist_header_, LV_OPA_COVER, 0);
+    }
     if (playlist_back_icon_) {
         lv_obj_set_style_text_color(playlist_back_icon_, lv_color_hex(p.text), 0);
     }
