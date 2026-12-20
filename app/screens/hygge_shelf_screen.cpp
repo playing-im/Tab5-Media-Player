@@ -1030,5 +1030,21 @@ void HyggeShelfScreen::play(const Item &item) {
         return;
     }
     status_.clear();
-    screen_manager.push(std::make_shared<LiveStreamScreen>(item.title));
+    std::string player_title = item.title;
+    if (item.kind == "episode") {
+        std::string series;
+        if (collections_.size() >= 2) series = collections_.front().title;
+        else if (!collections_.empty()) series = collections_.front().title;
+        std::string parts;
+        auto add_part = [&parts](const std::string &value) {
+            if (value.empty()) return;
+            if (!parts.empty()) parts += " · ";
+            parts += value;
+        };
+        add_part(series);
+        add_part(item.subtitle);
+        add_part(item.title);
+        if (!parts.empty()) player_title = parts;
+    }
+    screen_manager.push(std::make_shared<LiveStreamScreen>(player_title));
 }

@@ -152,7 +152,8 @@ fetched from `/poster?id=&w=&h=`. Empty poster failures simply leave the
 text row/card. Collection rows (`kind: "playlist"`, `"series"`, `"season"`)
 carry an amber playlist badge with `item_count` on the thumbnail; series
 cards show `N seasons · M episodes`, season cards show episode counts, and
-episode rows show their `SxxExx` code. Tapping a collection pushes a frame on
+episode rows show their `SxxExx` code. Opening an episode passes
+`<series> · <SxxExx> · <episode name>` as the player top-bar title. Tapping a collection pushes a frame on
 an in-place collection stack (fetched from `/playlist?id=...`) with a back
 button + title replacing the tabs; back pops one level, so Benben's Infuse
 library navigates series → season → episode while YouTube playlists keep the
