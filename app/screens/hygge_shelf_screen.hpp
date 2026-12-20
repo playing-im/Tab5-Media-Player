@@ -30,6 +30,8 @@ private:
         std::string title;
         std::string subtitle;
         bool story = false;
+        bool playlist = false;
+        int item_count = 0;
         std::shared_ptr<Poster> poster;
     };
 
@@ -67,10 +69,13 @@ private:
     void select_tab(int tab);
     void change_page(int delta);
     void open_settings();
+    void open_playlist(const Item &item);
+    void close_playlist();
     void play(const Item &item);
     const Palette &palette() const;
     int page_size() const;
     int page_count() const;
+    int &current_page();
     std::vector<Item> &current_items();
     const std::vector<Item> &current_items() const;
     static bool http_call(const char *method, const char *path, const char *body,
@@ -79,7 +84,12 @@ private:
     std::vector<Item> videos_;
     std::vector<Item> stories_;
     std::vector<Item> local_;
+    std::vector<Item> playlist_items_;
+    std::string playlist_title_;
+    std::string playlist_id_;
     int pages_[3] = { 0, 0, 0 };
+    int playlist_page_ = 0;
+    bool in_playlist_ = false;
     bool loaded_ = false;
     bool loading_ = false;
     bool dark_ = false;
@@ -87,6 +97,11 @@ private:
     std::string status_;
 
     lv_obj_t *toolbar_ = nullptr;
+    lv_obj_t *tabs_ = nullptr;
+    lv_obj_t *playlist_header_ = nullptr;
+    lv_obj_t *playlist_back_ = nullptr;
+    lv_obj_t *playlist_back_icon_ = nullptr;
+    lv_obj_t *playlist_title_label_ = nullptr;
     lv_obj_t *tab_buttons_[3] = {};
     lv_obj_t *tab_icons_[3] = {};
     lv_obj_t *tab_counts_[3] = {};

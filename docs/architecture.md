@@ -141,10 +141,15 @@ persisted light/dark palette (`settings_shelf_dark`), using `hygge-bg.png` in
 light mode and the transparent `hygge.png` version in dark mode for the avatar.
 
 Videos and Local use a two-column, five-row page (10 items) with 160x90
-thumbnails; Stories use a five-column page of vertical cards with 220x330
-posters (`cover-vertical.jpg` when present) and 5 stories per page. Posters
-are fetched from `/poster?id=&w=&h=`. Empty poster failures simply leave the
-text row/card.
+thumbnails; partial pages split the items evenly across the two columns.
+Stories use a five-column page of vertical cards with 220x330 posters
+(`cover-vertical.jpg` when present) and 5 stories per page. Posters are
+fetched from `/poster?id=&w=&h=`. Empty poster failures simply leave the
+text row/card. Playlist rows from the manifest (`kind: "playlist"`) carry an
+amber playlist badge with the item count on the thumbnail and a
+`· Playlist` subtitle; tapping one fetches `/playlist?id=...` and opens an
+in-place child list with a back button + playlist title in place of the tabs
+(so future Infuse series can reuse the same sub-list view).
 
 Selecting anywhere on a row POSTs its opaque id and the device's Wi-Fi IP to
 `/play`, then pushes `LiveStreamScreen` to receive the host's stream. While
