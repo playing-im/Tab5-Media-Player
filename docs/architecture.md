@@ -132,7 +132,8 @@ the Settings/Theme icons in the palette text colour and the avatar image
 inside the circle. Tapping the avatar toggles the active member profile
 (`hygge` ↔ `benben`): the avatar swaps between the Haji and Benben light/dark
 resources, the manifest reloads through the Watching.im loader, the collection
-stack clears and the first non-empty tab is selected (Benben lands on Local). While loading (or waiting on an unreachable station), a
+stack clears and the first non-empty tab is selected (Benben opens his own
+Videos tab; his 10-series Local shelf is one tab away under the Infuse icon). While loading (or waiting on an unreachable station), a
 full-screen `WatchingLoader` shows the Watching.im aperture animation
 (24 pre-rendered 120x120 frames under `app/resources/images/watching-mark-*.png`,
 played by `lv_animimg`), the "I'm Watching" brand line, a caption and an
