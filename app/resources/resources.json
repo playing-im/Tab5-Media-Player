@@ -1,4 +1,18 @@
 {
+  "image": {
+    "haji_avatar_light": {
+      "file": "images/haji-avatar-light.png",
+      "format": "RGB565A8",
+      "width": 56,
+      "height": 56
+    },
+    "haji_avatar_dark": {
+      "file": "images/haji-avatar-dark.png",
+      "format": "RGB565A8",
+      "width": 56,
+      "height": 56
+    }
+  },
   "font": {
     "icon_120": {
       "size": 120,
@@ -45,6 +59,8 @@
       "size": 36,
       "icon": {
         "TABLER_CHEVRON_LEFT": "tabler/chevron-left.svg",
+        "TABLER_CIRCLE_ARROW_LEFT": "tabler/circle-arrow-left.svg",
+        "TABLER_CIRCLE_ARROW_RIGHT": "tabler/circle-arrow-right.svg",
         "TABLER_INFO_CIRCLE": "tabler/info-circle.svg",
         "TABLER_ADJUSTMENTS_HORIZONTAL": "tabler/adjustments-horizontal.svg",
         "TABLER_SLIDESHOW": "tabler/slideshow.svg",
@@ -56,6 +72,8 @@
         "TABLER_VOLUME_3": "tabler/volume-3.svg",
         "TABLER_VOLUME_4": "tabler/volume-4.svg",
         "TABLER_SUN": "tabler/sun.svg",
+        "TABLER_MOON": "tabler/moon.svg",
+        "TABLER_BOOK": "tabler/book.svg",
         "TABLER_X": "tabler/x.svg",
         "TABLER_WIFI": "tabler/wifi.svg",
         "TABLER_WIFI_2": "tabler/wifi-2.svg",

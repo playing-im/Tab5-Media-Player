@@ -92,3 +92,6 @@ void settings_set_video_input_stretch(bool stretch);
 
 BrowserLayout settings_browser_layout();
 void settings_set_browser_layout(BrowserLayout layout);
+
+bool settings_shelf_dark();
+void settings_set_shelf_dark(bool dark);

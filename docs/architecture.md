@@ -120,13 +120,20 @@ a bigger I2S ring internal SRAM, so neither is used.
 
 `HyggeShelfScreen` is the boot screen of the adult handheld. It fetches the
 host station manifest (`192.168.31.242:5090/manifest`), retries while Wi-Fi is
-coming up, and renders two tabs: Videos and Stories. Each row carries a
-120x68 RGB565 thumbnail fetched from the station's `/poster?id=` endpoint
-(cached on the host; missing posters simply leave the text row), a single-line
-ellipsized title and a subtitle. A Settings button pushes the upstream Home
-screen in embedded mode, and a Wi-Fi button opens it straight on the Wi-Fi
-page, so Wi-Fi/display/sound settings stay reachable, with the top-left back
-button returning to the shelf.
+coming up, and renders three tabs: Videos, Stories and Local (Infuse local
+videos). There is no title/count header; the compact toolbar has icon tabs
+with count badges in Haji amber, centred page arrows (`1/5`), then Settings,
+Theme and a circular Haji avatar at the far right. The Settings button pushes
+the upstream Home screen in embedded mode (Wi-Fi/display/sound), with the
+top-left back button returning to the shelf. The Theme button toggles a
+persisted light/dark palette (`settings_shelf_dark`), using `hygge-bg.png` in
+light mode and the transparent `hygge.png` version in dark mode for the avatar.
+
+Videos and Local use a two-column, five-row page (10 items) with 160x90
+thumbnails; Stories use a five-column page of vertical cards with 220x330
+posters (`cover-vertical.jpg` when present) and 5 stories per page. Posters
+are fetched from `/poster?id=&w=&h=`. Empty poster failures simply leave the
+text row/card.
 
 Selecting anywhere on a row POSTs its opaque id and the device's Wi-Fi IP to
 `/play`, then pushes `LiveStreamScreen` to receive the host's stream. The

@@ -20,6 +20,8 @@ private:
     struct Poster {
         lv_image_dsc_t dsc{};
         std::vector<uint8_t> pixels;
+        uint16_t width = 0;
+        uint16_t height = 0;
     };
 
     struct Item {
@@ -30,24 +32,58 @@ private:
         std::shared_ptr<Poster> poster;
     };
 
+    struct Palette {
+        uint32_t bg;
+        uint32_t card;
+        uint32_t text;
+        uint32_t muted;
+        uint32_t accent;
+        uint32_t accent_text;
+        uint32_t error;
+    };
+
     void load_manifest();
     void rebuild_list();
+    void rebuild_toolbar();
+    void apply_theme();
+    void toggle_theme();
     void select_tab(int tab);
+    void change_page(int delta);
     void open_settings();
     void play(const Item &item);
+    const Palette &palette() const;
+    int page_size() const;
+    int page_count() const;
+    std::vector<Item> &current_items();
+    const std::vector<Item> &current_items() const;
     static bool http_call(const char *method, const char *path, const char *body,
                           std::string *response);
 
     std::vector<Item> videos_;
     std::vector<Item> stories_;
+    std::vector<Item> local_;
+    int pages_[3] = { 0, 0, 0 };
     bool loaded_ = false;
+    bool dark_ = false;
     int tab_ = 0;
     std::string status_;
-    lv_obj_t *tab_videos_ = nullptr;
-    lv_obj_t *tab_stories_ = nullptr;
-    lv_obj_t *tab_videos_label_ = nullptr;
-    lv_obj_t *tab_stories_label_ = nullptr;
-    lv_obj_t *list_ = nullptr;
+
+    lv_obj_t *toolbar_ = nullptr;
+    lv_obj_t *tab_buttons_[3] = {};
+    lv_obj_t *tab_icons_[3] = {};
+    lv_obj_t *tab_counts_[3] = {};
     lv_obj_t *status_label_ = nullptr;
+    lv_obj_t *page_box_ = nullptr;
+    lv_obj_t *page_prev_ = nullptr;
+    lv_obj_t *page_next_ = nullptr;
+    lv_obj_t *page_prev_icon_ = nullptr;
+    lv_obj_t *page_next_icon_ = nullptr;
+    lv_obj_t *page_label_ = nullptr;
+    lv_obj_t *theme_button_ = nullptr;
+    lv_obj_t *theme_icon_ = nullptr;
+    lv_obj_t *settings_button_ = nullptr;
+    lv_obj_t *settings_icon_ = nullptr;
+    lv_obj_t *avatar_ = nullptr;
+    lv_obj_t *list_ = nullptr;
     lv_timer_t *retry_timer_ = nullptr;
 };

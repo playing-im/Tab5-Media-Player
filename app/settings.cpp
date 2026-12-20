@@ -212,6 +212,8 @@ Setting<"browserlayout", uint8_t, +[](int layout) -> uint8_t {
     return layout >= 0 && layout < kBrowserLayouts ? layout : 0;
 }> s_browser_layout{(uint8_t)BrowserLayout::Compact};
 
+Setting<"shelfdark", uint8_t, sanitize_flag> s_shelf_dark{0};
+
 template <typename Fn>
 void for_each_setting(Fn &&fn) {
     fn(s_display_brightness);
@@ -239,6 +241,7 @@ void for_each_setting(Fn &&fn) {
     fn(s_video_input_interval);
     fn(s_video_input_stretch);
     fn(s_browser_layout);
+    fn(s_shelf_dark);
 }
 
 }  // namespace
@@ -462,4 +465,12 @@ BrowserLayout settings_browser_layout() {
 
 void settings_set_browser_layout(BrowserLayout layout) {
     s_browser_layout.set((int)layout);
+}
+
+bool settings_shelf_dark() {
+    return s_shelf_dark.get() != 0;
+}
+
+void settings_set_shelf_dark(bool dark) {
+    s_shelf_dark.set(dark);
 }

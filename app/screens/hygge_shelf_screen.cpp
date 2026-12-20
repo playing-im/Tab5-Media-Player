@@ -3,10 +3,13 @@
 
 #include "home_screen.hpp"
 #include "live_stream_screen.hpp"
+#include "resources.h"
 #include "screen_manager.hpp"
+#include "settings.hpp"
 #include "ui_font.hpp"
 #include "wifi_manager.hpp"
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <cctype>
 #include <cerrno>
@@ -18,14 +21,36 @@
 
 static constexpr const char *kStationHost = "192.168.31.242";
 static constexpr uint16_t kStationPort = 5090;
-static constexpr const char *kTitle = "Hygge";
-static constexpr uint16_t kPosterWidth = 120;
-static constexpr uint16_t kPosterHeight = 68;
-static constexpr std::size_t kPosterBytes = kPosterWidth * kPosterHeight * 2;
+static constexpr uint16_t kVideoPosterWidth = 160;
+static constexpr uint16_t kVideoPosterHeight = 90;
+static constexpr uint16_t kStoryPosterWidth = 220;
+static constexpr uint16_t kStoryPosterHeight = 330;
+static constexpr uint32_t kAmber = 0xF59E0B;
 
 static const lv_font_t *body_font() {
     const lv_font_t *font = lv_widgets_font(LV_WIDGETS_FONT_BODY);
     return font ? font : &lv_font_montserrat_24;
+}
+
+static lv_obj_t *card_button(lv_obj_t *parent, uint32_t bg, int32_t radius) {
+    lv_obj_t *button = lv_button_create(parent);
+    lv_obj_set_style_bg_color(button, lv_color_hex(bg), 0);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(button, radius, 0);
+    lv_obj_set_style_border_width(button, 0, 0);
+    lv_obj_set_style_shadow_width(button, 0, 0);
+    lv_obj_set_style_pad_all(button, 0, 0);
+    lv_obj_set_scrollable(button, false);
+    return button;
+}
+
+static lv_obj_t *plain_container(lv_obj_t *parent) {
+    lv_obj_t *obj = lv_obj_create(parent);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(obj, 0, 0);
+    lv_obj_set_style_pad_all(obj, 0, 0);
+    lv_obj_set_scrollable(obj, false);
+    return obj;
 }
 
 static std::string json_string(const std::string &object, const char *key) {
@@ -43,8 +68,6 @@ static std::string json_string(const std::string &object, const char *key) {
             if (object[pos] == 'n' || object[pos] == 'r' || object[pos] == 't') {
                 out.push_back(' ');
             } else if (object[pos] == 'u' && pos + 4 < object.size()) {
-                // Keep a visible placeholder for non-ASCII escapes; escaped
-                // titles are rare in the public manifest (UTF-8 stays literal).
                 out += "?";
                 pos += 4;
             } else {
@@ -77,6 +100,7 @@ static std::string play_error(const std::string &response) {
     if (lowered.find("already active") != std::string::npos) return "Another item is playing";
     if (lowered.find("format") != std::string::npos) return "No playable format for this video";
     if (lowered.find("off-shelf") != std::string::npos) return "Not on the approved Hygge shelf";
+    if (lowered.find("local video file") != std::string::npos) return "Local video file missing";
     if (error.size() > 64) return error.substr(0, 61) + "...";
     return error;
 }
@@ -116,91 +140,206 @@ static std::vector<std::string> json_objects(const std::string &body, const char
     return objects;
 }
 
+const HyggeShelfScreen::Palette &HyggeShelfScreen::palette() const {
+    static const Palette light = {
+        0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, kAmber, 0x1E1B16, 0xB45309,
+    };
+    static const Palette dark = {
+        0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, kAmber, 0x1E1B16, 0xFBBF24,
+    };
+    return dark_ ? dark : light;
+}
+
+int HyggeShelfScreen::page_size() const {
+    return tab_ == 1 ? 5 : 10;
+}
+
+const std::vector<HyggeShelfScreen::Item> &HyggeShelfScreen::current_items() const {
+    if (tab_ == 1) return stories_;
+    if (tab_ == 2) return local_;
+    return videos_;
+}
+
+std::vector<HyggeShelfScreen::Item> &HyggeShelfScreen::current_items() {
+    if (tab_ == 1) return stories_;
+    if (tab_ == 2) return local_;
+    return videos_;
+}
+
+int HyggeShelfScreen::page_count() const {
+    const int size = page_size();
+    const int count = static_cast<int>(current_items().size());
+    return count > 0 ? (count + size - 1) / size : 1;
+}
+
 void HyggeShelfScreen::build() {
-    lv_obj_set_style_bg_color(root_, lv_color_hex(0xf3efe7), 0);
+    dark_ = settings_shelf_dark();
+    const Palette &p = palette();
+    lv_obj_set_style_bg_color(root_, lv_color_hex(p.bg), 0);
     lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(root_, 28, 0);
+    lv_obj_set_style_pad_all(root_, 18, 0);
     lv_obj_set_flex_flow(root_, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(root_, 18, 0);
+    lv_obj_set_style_pad_row(root_, 12, 0);
     lv_obj_set_scrollable(root_, false);
 
-    lv_obj_t *header = lv_container_create(root_, lv_color_hex(0xf3efe7));
-    lv_obj_set_size(header, LV_PCT(100), 72);
-    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(header, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+    toolbar_ = plain_container(root_);
+    lv_obj_set_size(toolbar_, LV_PCT(100), 56);
+    lv_obj_set_flex_flow(toolbar_, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(toolbar_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_all(header, 0, 0);
-    lv_obj_t *title = lv_label_create(header);
-    lv_label_set_text(title, kTitle);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_38, 0);
-    lv_obj_set_style_text_color(title, lv_color_hex(0x1e1b16), 0);
-    status_label_ = lv_label_create(header);
-    lv_obj_set_style_text_font(status_label_, body_font(), 0);
-    lv_obj_set_style_text_color(status_label_, lv_color_hex(0x6b6257), 0);
-    lv_obj_set_style_max_width(status_label_, 900, 0);
-    lv_label_set_long_mode(status_label_, LV_LABEL_LONG_DOT);
-    lv_label_set_text(status_label_, "Loading Hygge shelf...");
+    lv_obj_set_style_pad_column(toolbar_, 10, 0);
 
-    lv_obj_t *tabs = lv_container_create(root_, lv_color_hex(0xf3efe7));
-    lv_obj_set_size(tabs, LV_PCT(100), 72);
+    lv_obj_t *tabs = plain_container(toolbar_);
+    lv_obj_set_size(tabs, LV_SIZE_CONTENT, 56);
     lv_obj_set_flex_flow(tabs, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_all(tabs, 0, 0);
-    lv_obj_set_style_pad_column(tabs, 16, 0);
+    lv_obj_set_flex_align(tabs, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(tabs, 10, 0);
 
-    auto make_tab = [&](const char *text, int index) {
-        lv_obj_t *button = lv_button_create(tabs);
-        lv_obj_set_size(button, 220, 64);
-        lv_obj_set_style_radius(button, 18, 0);
-        lv_obj_t *label = lv_label_create(button);
-        lv_label_set_text(label, text);
-        lv_obj_center(label);
-        lv_obj_set_style_text_font(label, body_font(), 0);
+    auto make_tab = [&](int index, const char *icon) {
+        lv_obj_t *button = card_button(tabs, p.card, 16);
+        lv_obj_set_size(button, 106, 56);
+        lv_obj_set_flex_flow(button, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(button, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(button, 7, 0);
+        lv_obj_t *icon_label = lv_label_create(button);
+        lv_label_set_text(icon_label, icon);
+        lv_obj_set_style_text_font(icon_label, &icon_36, 0);
+        lv_obj_t *count_label = lv_label_create(button);
+        lv_label_set_text(count_label, "0");
+        lv_obj_set_style_text_font(count_label, body_font(), 0);
         lv_obj_add_event_fn(button, LV_EVENT_CLICKED, [this, index](lv_event_t *) {
             select_tab(index);
         });
-        if (index == 0) tab_videos_label_ = label;
-        else tab_stories_label_ = label;
+        tab_buttons_[index] = button;
+        tab_icons_[index] = icon_label;
+        tab_counts_[index] = count_label;
+    };
+    make_tab(0, TABLER_MOVIE);
+    make_tab(1, TABLER_BOOK);
+    make_tab(2, TABLER_FOLDER_FILLED);
+
+    lv_obj_t *center_slot = plain_container(toolbar_);
+    lv_obj_set_height(center_slot, 56);
+    lv_obj_set_flex_grow(center_slot, 1);
+    lv_obj_set_flex_flow(center_slot, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(center_slot, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    status_label_ = lv_label_create(center_slot);
+    lv_obj_set_width(status_label_, LV_PCT(100));
+    lv_obj_set_style_text_align(status_label_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(status_label_, body_font(), 0);
+    lv_label_set_long_mode(status_label_, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_center(status_label_);
+    lv_obj_set_hidden(status_label_, true);
+
+    page_box_ = plain_container(center_slot);
+    lv_obj_set_size(page_box_, LV_SIZE_CONTENT, 56);
+    lv_obj_set_flex_flow(page_box_, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(page_box_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(page_box_, 4, 0);
+    auto make_page_button = [&](const char *icon, int delta, lv_obj_t **icon_out) {
+        lv_obj_t *button = card_button(page_box_, p.card, 23);
+        lv_obj_set_size(button, 46, 46);
+        lv_obj_t *label = lv_label_create(button);
+        lv_label_set_text(label, icon);
+        lv_obj_set_style_text_font(label, &icon_36, 0);
+        lv_obj_center(label);
+        lv_obj_add_event_fn(button, LV_EVENT_CLICKED, [this, delta](lv_event_t *) {
+            change_page(delta);
+        });
+        *icon_out = label;
         return button;
     };
-    tab_videos_ = make_tab("Videos", 0);
-    tab_stories_ = make_tab("Stories", 1);
-    lv_spacer_create(tabs, 1, 1, 1);
-    lv_obj_t *wifi_button = lv_button_create(tabs);
-    lv_obj_set_size(wifi_button, 120, 64);
-    lv_obj_set_style_radius(wifi_button, 18, 0);
-    lv_obj_set_style_bg_color(wifi_button, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_bg_opa(wifi_button, LV_OPA_COVER, 0);
-    lv_obj_t *wifi_label = lv_label_create(wifi_button);
-    lv_label_set_text(wifi_label, "Wi-Fi");
-    lv_obj_center(wifi_label);
-    lv_obj_set_style_text_font(wifi_label, body_font(), 0);
-    lv_obj_set_style_text_color(wifi_label, lv_color_hex(0x1e1b16), 0);
-    lv_obj_add_event_fn(wifi_button, LV_EVENT_CLICKED, [](lv_event_t *) {
-        screen_manager.push(std::make_shared<HomeScreen>(true, true));
+    page_prev_ = make_page_button(TABLER_CIRCLE_ARROW_LEFT, -1, &page_prev_icon_);
+    page_label_ = lv_label_create(page_box_);
+    lv_obj_set_width(page_label_, 74);
+    lv_obj_set_style_text_align(page_label_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(page_label_, body_font(), 0);
+    page_next_ = make_page_button(TABLER_CIRCLE_ARROW_RIGHT, 1, &page_next_icon_);
+
+    lv_obj_t *right_group = plain_container(toolbar_);
+    lv_obj_set_size(right_group, LV_SIZE_CONTENT, 56);
+    lv_obj_set_flex_flow(right_group, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(right_group, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(right_group, 10, 0);
+
+    theme_button_ = card_button(right_group, p.card, 28);
+    lv_obj_set_size(theme_button_, 56, 56);
+    theme_icon_ = lv_label_create(theme_button_);
+    lv_obj_set_style_text_font(theme_icon_, &icon_36, 0);
+    lv_obj_center(theme_icon_);
+    lv_obj_add_event_fn(theme_button_, LV_EVENT_CLICKED, [this](lv_event_t *) {
+        toggle_theme();
     });
-    lv_obj_t *settings_button = lv_button_create(tabs);
-    lv_obj_set_size(settings_button, 170, 64);
-    lv_obj_set_style_radius(settings_button, 18, 0);
-    lv_obj_set_style_bg_color(settings_button, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_bg_opa(settings_button, LV_OPA_COVER, 0);
-    lv_obj_t *settings_label = lv_label_create(settings_button);
-    lv_label_set_text(settings_label, "Settings");
-    lv_obj_center(settings_label);
-    lv_obj_set_style_text_font(settings_label, body_font(), 0);
-    lv_obj_set_style_text_color(settings_label, lv_color_hex(0x1e1b16), 0);
-    lv_obj_add_event_fn(settings_button, LV_EVENT_CLICKED, [this](lv_event_t *) {
+
+    settings_button_ = card_button(right_group, 0x11100F, 28);
+    lv_obj_set_size(settings_button_, 56, 56);
+    settings_icon_ = lv_label_create(settings_button_);
+    lv_label_set_text(settings_icon_, TABLER_ADJUSTMENTS_HORIZONTAL);
+    lv_obj_set_style_text_font(settings_icon_, &icon_36, 0);
+    lv_obj_set_style_text_color(settings_icon_, lv_color_white(), 0);
+    lv_obj_center(settings_icon_);
+    lv_obj_add_event_fn(settings_button_, LV_EVENT_CLICKED, [this](lv_event_t *) {
         open_settings();
     });
 
-    list_ = lv_obj_create(root_);
+    avatar_ = lv_image_create(right_group);
+    lv_obj_set_size(avatar_, 56, 56);
+    lv_image_set_src(avatar_, dark_ ? &haji_avatar_dark : &haji_avatar_light);
+
+    // Rightmost order: Settings, Theme, Haji avatar.
+    lv_obj_move_to_index(theme_button_, 1);
+
+    list_ = plain_container(root_);
     lv_obj_set_width(list_, LV_PCT(100));
     lv_obj_set_flex_grow(list_, 1);
-    lv_obj_set_flex_flow(list_, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(list_, 8, 0);
-    lv_obj_set_style_pad_row(list_, 12, 0);
-    lv_obj_set_style_bg_color(list_, lv_color_hex(0xf3efe7), 0);
-    lv_obj_set_style_border_width(list_, 0, 0);
-    lv_obj_set_scroll_dir(list_, LV_DIR_VER);
+    lv_obj_set_flex_flow(list_, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(list_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(list_, 14, 0);
+    apply_theme();
+}
+
+void HyggeShelfScreen::apply_theme() {
+    const Palette &p = palette();
+    lv_obj_set_style_bg_color(root_, lv_color_hex(p.bg), 0);
+    if (toolbar_) lv_obj_set_style_bg_opa(toolbar_, LV_OPA_TRANSP, 0);
+    if (list_) {
+        lv_obj_set_style_bg_color(list_, lv_color_hex(p.bg), 0);
+        lv_obj_set_style_bg_opa(list_, LV_OPA_COVER, 0);
+    }
+    if (theme_button_) {
+        lv_obj_set_style_bg_color(theme_button_, lv_color_hex(p.card), 0);
+        lv_obj_set_style_bg_opa(theme_button_, LV_OPA_COVER, 0);
+    }
+    if (theme_icon_) {
+        lv_label_set_text(theme_icon_, dark_ ? TABLER_SUN : TABLER_MOON);
+        lv_obj_set_style_text_color(theme_icon_, lv_color_hex(p.text), 0);
+    }
+    if (avatar_) {
+        lv_image_set_src(avatar_, dark_ ? &haji_avatar_dark : &haji_avatar_light);
+    }
+    if (page_prev_) lv_obj_set_style_bg_color(page_prev_, lv_color_hex(p.card), 0);
+    if (page_next_) lv_obj_set_style_bg_color(page_next_, lv_color_hex(p.card), 0);
+    if (page_label_) lv_obj_set_style_text_color(page_label_, lv_color_hex(p.text), 0);
+    if (status_label_) {
+        const bool loading = status_.rfind("Loading", 0) == 0;
+        lv_obj_set_style_text_color(status_label_,
+                                    lv_color_hex(status_.empty() || loading ? p.muted : p.error),
+                                    0);
+    }
+}
+
+void HyggeShelfScreen::toggle_theme() {
+    dark_ = !dark_;
+    settings_set_shelf_dark(dark_);
+    settings_commit();
+    apply_theme();
+    rebuild_list();
 }
 
 void HyggeShelfScreen::onEnter() {
@@ -279,7 +418,7 @@ bool HyggeShelfScreen::http_call(const char *method, const char *path, const cha
     }
     std::string raw;
     char buffer[2048];
-    while (raw.size() < 256 * 1024) {
+    while (raw.size() < 300 * 1024) {
         const ssize_t n = recv(fd, buffer, sizeof(buffer), 0);
         if (n <= 0) break;
         raw.append(buffer, static_cast<std::size_t>(n));
@@ -296,6 +435,8 @@ bool HyggeShelfScreen::http_call(const char *method, const char *path, const cha
 void HyggeShelfScreen::load_manifest() {
     videos_.clear();
     stories_.clear();
+    local_.clear();
+    pages_[0] = pages_[1] = pages_[2] = 0;
     std::string body;
     if (!http_call("GET", "/manifest", nullptr, &body)) {
         status_ = "Start the Hygge station on 192.168.31.242:5090";
@@ -310,130 +451,251 @@ void HyggeShelfScreen::load_manifest() {
         if (item.subtitle.empty()) item.subtitle = "Hygge";
         if (!item.id.empty()) videos_.push_back(std::move(item));
     }
+    for (const std::string &row : json_objects(body, "local")) {
+        Item item;
+        item.id = json_string(row, "id");
+        item.title = json_string(row, "title");
+        const std::string author = json_string(row, "author");
+        const std::string kind = json_string(row, "kind");
+        item.subtitle = (author.empty() ? "Infuse" : author) + " · " +
+                        (kind == "episode" ? "Episode" : "Local");
+        if (item.title.empty()) item.title = "Untitled";
+        if (!item.id.empty()) local_.push_back(std::move(item));
+    }
     for (const std::string &row : json_objects(body, "stories")) {
         Item item;
         item.id = json_string(row, "id");
         item.title = json_string(row, "title");
         if (item.title.empty()) item.title = "Untitled";
-        item.subtitle = "Audio story / " + std::to_string(json_int(row, "page_count", 0)) +
-                        " pages";
+        const int pages = json_int(row, "page_count", 0);
+        item.subtitle = std::to_string(pages) + " pages";
         item.story = true;
         if (!item.id.empty()) stories_.push_back(std::move(item));
     }
-    if (videos_.empty() && stories_.empty()) {
+    if (videos_.empty() && local_.empty() && stories_.empty()) {
         status_ = "Shelf is empty";
         return;
     }
-    auto attach_poster = [](Item &item) {
-        std::string body;
-        const std::string path = "/poster?id=" + item.id;
-        if (!http_call("GET", path.c_str(), nullptr, &body)) return;
-        if (body.size() != kPosterBytes) return;
+    auto attach_poster = [](Item &item, uint16_t width, uint16_t height) {
+        std::string response;
+        const std::string path = "/poster?id=" + item.id + "&w=" + std::to_string(width) +
+                                 "&h=" + std::to_string(height);
+        if (!http_call("GET", path.c_str(), nullptr, &response)) return;
+        const std::size_t expected = static_cast<std::size_t>(width) * height * 2;
+        if (response.size() != expected) return;
         auto poster = std::make_shared<Poster>();
-        poster->pixels.resize(kPosterBytes);
-        std::memcpy(poster->pixels.data(), body.data(), kPosterBytes);
+        poster->width = width;
+        poster->height = height;
+        poster->pixels.resize(expected);
+        std::memcpy(poster->pixels.data(), response.data(), expected);
         poster->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
         poster->dsc.header.cf = LV_COLOR_FORMAT_RGB565;
-        poster->dsc.header.w = kPosterWidth;
-        poster->dsc.header.h = kPosterHeight;
-        poster->dsc.header.stride = kPosterWidth * 2;
+        poster->dsc.header.w = width;
+        poster->dsc.header.h = height;
+        poster->dsc.header.stride = width * 2;
         poster->dsc.data = poster->pixels.data();
-        poster->dsc.data_size = kPosterBytes;
+        poster->dsc.data_size = expected;
         item.poster = std::move(poster);
     };
-    for (Item &item : videos_) attach_poster(item);
-    for (Item &item : stories_) attach_poster(item);
+    for (Item &item : videos_) attach_poster(item, kVideoPosterWidth, kVideoPosterHeight);
+    for (Item &item : local_) attach_poster(item, kVideoPosterWidth, kVideoPosterHeight);
+    for (Item &item : stories_) attach_poster(item, kStoryPosterWidth, kStoryPosterHeight);
     status_.clear();
     loaded_ = true;
 }
 
 void HyggeShelfScreen::select_tab(int tab) {
-    if (tab == tab_) return;
+    if (tab < 0 || tab > 2 || tab == tab_) return;
     tab_ = tab;
     rebuild_list();
 }
 
-void HyggeShelfScreen::rebuild_list() {
-    if (!list_) return;
-    lv_obj_clean(list_);
-    const bool videos_tab = tab_ == 0;
-    lv_obj_set_style_bg_color(tab_videos_, lv_color_hex(videos_tab ? 0x2f6f4e : 0xffffff), 0);
-    lv_obj_set_style_bg_color(tab_stories_, lv_color_hex(!videos_tab ? 0x2f6f4e : 0xffffff), 0);
-    lv_obj_set_style_bg_opa(tab_videos_, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_opa(tab_stories_, LV_OPA_COVER, 0);
-    if (tab_videos_label_) {
-        lv_obj_set_style_text_color(tab_videos_label_,
-                                    lv_color_hex(videos_tab ? 0xffffff : 0x1e1b16), 0);
-    }
-    if (tab_stories_label_) {
-        lv_obj_set_style_text_color(tab_stories_label_,
-                                    lv_color_hex(!videos_tab ? 0xffffff : 0x1e1b16), 0);
-    }
+void HyggeShelfScreen::change_page(int delta) {
+    const int count = page_count();
+    const int next = pages_[tab_] + delta;
+    if (next < 0 || next >= count) return;
+    pages_[tab_] = next;
+    rebuild_list();
+}
 
-    const auto &items = videos_tab ? videos_ : stories_;
-    if (status_label_) {
-        if (!status_.empty()) {
-            lv_label_set_text(status_label_, status_.c_str());
-        } else {
-            const std::string summary =
-                std::to_string(videos_.size()) + " videos / " + std::to_string(stories_.size()) +
-                " stories";
-            lv_label_set_text(status_label_, summary.c_str());
+void HyggeShelfScreen::rebuild_toolbar() {
+    const Palette &p = palette();
+    const int counts[3] = {
+        static_cast<int>(videos_.size()),
+        static_cast<int>(stories_.size()),
+        static_cast<int>(local_.size()),
+    };
+    for (int i = 0; i < 3; i++) {
+        const bool active = i == tab_;
+        if (tab_buttons_[i]) {
+            lv_obj_set_style_bg_color(tab_buttons_[i],
+                                      lv_color_hex(active ? p.accent : p.card), 0);
+        }
+        if (tab_icons_[i]) {
+            lv_obj_set_style_text_color(tab_icons_[i],
+                                        lv_color_hex(active ? p.accent_text : p.accent), 0);
+        }
+        if (tab_counts_[i]) {
+            lv_label_set_text(tab_counts_[i], std::to_string(counts[i]).c_str());
+            lv_obj_set_style_text_color(tab_counts_[i],
+                                        lv_color_hex(active ? p.accent_text : p.muted), 0);
         }
     }
+    const bool has_status = !status_.empty();
+    if (status_label_) {
+        lv_label_set_text(status_label_, status_.c_str());
+        lv_obj_set_hidden(status_label_, !has_status);
+        const bool loading = status_.rfind("Loading", 0) == 0;
+        lv_obj_set_style_text_color(status_label_,
+                                    lv_color_hex(loading ? p.muted : p.error), 0);
+    }
+    const int count = page_count();
+    if (pages_[tab_] >= count) pages_[tab_] = count - 1;
+    if (pages_[tab_] < 0) pages_[tab_] = 0;
+    if (page_box_) lv_obj_set_hidden(page_box_, has_status || count <= 1);
+    if (page_label_) {
+        const std::string text = std::to_string(pages_[tab_] + 1) + " / " +
+                                 std::to_string(count);
+        lv_label_set_text(page_label_, text.c_str());
+    }
+    const bool has_prev = pages_[tab_] > 0;
+    const bool has_next = pages_[tab_] + 1 < count;
+    if (page_prev_icon_) {
+        lv_obj_set_style_text_color(page_prev_icon_,
+                                    lv_color_hex(has_prev ? p.text : p.muted), 0);
+        lv_obj_set_style_opa(page_prev_, has_prev ? LV_OPA_COVER : LV_OPA_40, 0);
+    }
+    if (page_next_icon_) {
+        lv_obj_set_style_text_color(page_next_icon_,
+                                    lv_color_hex(has_next ? p.text : p.muted), 0);
+        lv_obj_set_style_opa(page_next_, has_next ? LV_OPA_COVER : LV_OPA_40, 0);
+    }
+    if (theme_icon_) {
+        lv_label_set_text(theme_icon_, dark_ ? TABLER_SUN : TABLER_MOON);
+        lv_obj_set_style_text_color(theme_icon_, lv_color_hex(p.text), 0);
+    }
+}
+
+void HyggeShelfScreen::rebuild_list() {
+    if (!list_) return;
+    apply_theme();
+    rebuild_toolbar();
+    lv_obj_clean(list_);
+    const Palette &p = palette();
+    lv_obj_set_flex_flow(list_, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(list_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(list_, 14, 0);
+    lv_obj_set_style_pad_row(list_, 0, 0);
+
+    const auto &items = current_items();
     if (items.empty()) {
         lv_obj_t *empty = lv_label_create(list_);
+        lv_obj_set_width(empty, LV_PCT(100));
+        lv_obj_set_style_text_align(empty, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_style_text_font(empty, body_font(), 0);
+        lv_obj_set_style_text_color(empty, lv_color_hex(p.muted), 0);
         lv_label_set_text(empty, loaded_ ? "No approved items" : status_.c_str());
         return;
     }
-    for (const Item &item : items) {
-        lv_obj_t *row = lv_button_create(list_);
-        lv_obj_set_size(row, LV_PCT(100), 86);
-        lv_obj_set_style_radius(row, 18, 0);
-        lv_obj_set_style_bg_color(row, lv_color_white(), 0);
-        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(row, 0, 0);
-        lv_obj_set_style_pad_hor(row, 16, 0);
-        lv_obj_set_style_pad_ver(row, 8, 0);
-        lv_obj_set_style_pad_column(row, 18, 0);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
-        if (item.poster) {
-            lv_obj_t *thumb = lv_image_create(row);
-            lv_obj_set_size(thumb, kPosterWidth, kPosterHeight);
-            lv_image_set_src(thumb, &item.poster->dsc);
+
+    const int size = page_size();
+    const int start = pages_[tab_] * size;
+    const int end = std::min<int>(start + size, items.size());
+    const int32_t line_height = lv_font_get_line_height(body_font());
+
+    if (tab_ == 1) {
+        for (int i = start; i < end; i++) {
+            const Item &item = items[static_cast<std::size_t>(i)];
+            lv_obj_t *card = card_button(list_, p.card, 20);
+            lv_obj_set_size(card, 240, 462);
+            lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                                  LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_all(card, 8, 0);
+            lv_obj_set_style_pad_row(card, 8, 0);
+            if (item.poster) {
+                lv_obj_t *thumb = lv_image_create(card);
+                lv_image_set_src(thumb, &item.poster->dsc);
+            }
+            lv_obj_t *text_col = plain_container(card);
+            lv_obj_set_width(text_col, LV_PCT(100));
+            lv_obj_set_flex_flow(text_col, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(text_col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                                  LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_row(text_col, 2, 0);
+            lv_obj_set_clickable(text_col, false);
+            lv_obj_set_event_bubble(text_col, true);
+            lv_obj_t *name = lv_label_create(text_col);
+            lv_obj_set_size(name, LV_PCT(100), line_height);
+            lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+            lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+            lv_label_set_text(name, item.title.c_str());
+            lv_obj_set_style_text_font(name, body_font(), 0);
+            lv_obj_set_style_text_color(name, lv_color_hex(p.text), 0);
+            lv_obj_t *sub = lv_label_create(text_col);
+            lv_obj_set_size(sub, LV_PCT(100), line_height);
+            lv_obj_set_style_text_align(sub, LV_TEXT_ALIGN_CENTER, 0);
+            lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_DOTS);
+            lv_label_set_text(sub, item.subtitle.c_str());
+            lv_obj_set_style_text_font(sub, body_font(), 0);
+            lv_obj_set_style_text_color(sub, lv_color_hex(p.muted), 0);
+            lv_obj_add_event_fn(card, LV_EVENT_CLICKED, [this, item](lv_event_t *) {
+                play(item);
+            });
         }
-        lv_obj_t *text_col = lv_obj_create(row);
-        lv_obj_set_height(text_col, LV_PCT(100));
-        lv_obj_set_flex_grow(text_col, 1);
-        lv_obj_set_style_bg_opa(text_col, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(text_col, 0, 0);
-        lv_obj_set_style_pad_all(text_col, 0, 0);
-        lv_obj_set_style_pad_row(text_col, 4, 0);
-        lv_obj_set_flex_flow(text_col, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(text_col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+        return;
+    }
+
+    for (int column = 0; column < 2; column++) {
+        lv_obj_t *col = plain_container(list_);
+        lv_obj_set_height(col, LV_PCT(100));
+        lv_obj_set_flex_grow(col, 1);
+        lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
                               LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_scrollable(text_col, false);
-        lv_obj_set_clickable(text_col, false);
-        lv_obj_set_event_bubble(text_col, true);
-        const int32_t line_height = lv_font_get_line_height(body_font());
-        lv_obj_t *name = lv_label_create(text_col);
-        lv_obj_set_size(name, LV_PCT(100), line_height);
-        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-        lv_label_set_text(name, item.title.c_str());
-        lv_obj_set_style_text_font(name, body_font(), 0);
-        lv_obj_set_style_text_color(name, lv_color_hex(0x1e1b16), 0);
-        lv_obj_t *sub = lv_label_create(text_col);
-        lv_obj_set_size(sub, LV_PCT(100), line_height);
-        lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_style_text_font(sub, body_font(), 0);
-        lv_obj_set_style_text_color(sub, lv_color_hex(0x6b6257), 0);
-        lv_label_set_text(sub, item.subtitle.c_str());
-        lv_obj_add_event_fn(row, LV_EVENT_CLICKED, [this, item](lv_event_t *) {
-            play(item);
-        });
+        lv_obj_set_style_pad_row(col, 8, 0);
+        for (int row_index = 0; row_index < 5; row_index++) {
+            const int index = start + column * 5 + row_index;
+            if (index >= end) break;
+            const Item &item = items[static_cast<std::size_t>(index)];
+            lv_obj_t *row = card_button(col, p.card, 18);
+            lv_obj_set_size(row, LV_PCT(100), 112);
+            lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                                  LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_hor(row, 12, 0);
+            lv_obj_set_style_pad_ver(row, 8, 0);
+            lv_obj_set_style_pad_column(row, 14, 0);
+            if (item.poster) {
+                lv_obj_t *thumb = lv_image_create(row);
+                lv_image_set_src(thumb, &item.poster->dsc);
+            }
+            lv_obj_t *text_col = plain_container(row);
+            lv_obj_set_height(text_col, LV_PCT(100));
+            lv_obj_set_flex_grow(text_col, 1);
+            lv_obj_set_flex_flow(text_col, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(text_col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+                                  LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_row(text_col, 4, 0);
+            lv_obj_set_clickable(text_col, false);
+            lv_obj_set_event_bubble(text_col, true);
+            lv_obj_t *name = lv_label_create(text_col);
+            lv_obj_set_size(name, LV_PCT(100), line_height);
+            lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+            lv_label_set_text(name, item.title.c_str());
+            lv_obj_set_style_text_font(name, body_font(), 0);
+            lv_obj_set_style_text_color(name, lv_color_hex(p.text), 0);
+            lv_obj_t *sub = lv_label_create(text_col);
+            lv_obj_set_size(sub, LV_PCT(100), line_height);
+            lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_DOTS);
+            lv_obj_set_style_text_font(sub, body_font(), 0);
+            lv_obj_set_style_text_color(sub, lv_color_hex(p.muted), 0);
+            lv_label_set_text(sub, item.subtitle.c_str());
+            lv_obj_add_event_fn(row, LV_EVENT_CLICKED, [this, item](lv_event_t *) {
+                play(item);
+            });
+        }
     }
 }
 
