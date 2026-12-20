@@ -281,20 +281,30 @@ void HyggeShelfScreen::build() {
         toggle_theme();
     });
 
-    settings_button_ = card_button(right_group, 0x11100F, 28);
+    settings_button_ = card_button(right_group, p.card, 28);
     lv_obj_set_size(settings_button_, 56, 56);
     settings_icon_ = lv_label_create(settings_button_);
     lv_label_set_text(settings_icon_, TABLER_ADJUSTMENTS_HORIZONTAL);
     lv_obj_set_style_text_font(settings_icon_, &icon_36, 0);
-    lv_obj_set_style_text_color(settings_icon_, lv_color_white(), 0);
+    lv_obj_set_style_text_color(settings_icon_, lv_color_hex(p.text), 0);
     lv_obj_center(settings_icon_);
     lv_obj_add_event_fn(settings_button_, LV_EVENT_CLICKED, [this](lv_event_t *) {
         open_settings();
     });
 
-    avatar_ = lv_image_create(right_group);
+    avatar_ = lv_obj_create(right_group);
     lv_obj_set_size(avatar_, 56, 56);
-    lv_image_set_src(avatar_, dark_ ? &haji_avatar_dark : &haji_avatar_light);
+    lv_obj_set_style_bg_color(avatar_, lv_color_hex(p.card), 0);
+    lv_obj_set_style_bg_opa(avatar_, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(avatar_, 28, 0);
+    lv_obj_set_style_border_width(avatar_, 0, 0);
+    lv_obj_set_style_pad_all(avatar_, 0, 0);
+    lv_obj_set_scrollable(avatar_, false);
+    lv_obj_set_clickable(avatar_, false);
+    avatar_image_ = lv_image_create(avatar_);
+    lv_obj_set_size(avatar_image_, 56, 56);
+    lv_obj_center(avatar_image_);
+    lv_image_set_src(avatar_image_, dark_ ? &haji_avatar_dark : &haji_avatar_light);
 
     // Rightmost order: Settings, Theme, Haji avatar.
     lv_obj_move_to_index(theme_button_, 1);
@@ -331,8 +341,19 @@ void HyggeShelfScreen::apply_theme() {
         lv_label_set_text(theme_icon_, dark_ ? TABLER_SUN : TABLER_MOON);
         lv_obj_set_style_text_color(theme_icon_, lv_color_hex(p.text), 0);
     }
+    if (settings_button_) {
+        lv_obj_set_style_bg_color(settings_button_, lv_color_hex(p.card), 0);
+        lv_obj_set_style_bg_opa(settings_button_, LV_OPA_COVER, 0);
+    }
+    if (settings_icon_) {
+        lv_obj_set_style_text_color(settings_icon_, lv_color_hex(p.text), 0);
+    }
     if (avatar_) {
-        lv_image_set_src(avatar_, dark_ ? &haji_avatar_dark : &haji_avatar_light);
+        lv_obj_set_style_bg_color(avatar_, lv_color_hex(p.card), 0);
+        lv_obj_set_style_bg_opa(avatar_, LV_OPA_COVER, 0);
+    }
+    if (avatar_image_) {
+        lv_image_set_src(avatar_image_, dark_ ? &haji_avatar_dark : &haji_avatar_light);
     }
     if (page_prev_) lv_obj_set_style_bg_color(page_prev_, lv_color_hex(p.card), 0);
     if (page_next_) lv_obj_set_style_bg_color(page_next_, lv_color_hex(p.card), 0);

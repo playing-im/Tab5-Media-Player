@@ -124,8 +124,10 @@ retries while Wi-Fi is coming up, and renders three tabs in the order Videos,
 Local (Infuse/local network videos), Stories. There is no title/count header;
 the compact toolbar has icon tabs with count badges in Haji amber, a
 full-width centre layer carrying page arrows (`1/5`) or status text so it is
-truly centred on screen, then Settings, Theme and a circular Haji avatar at
-the far right. While loading (or waiting on an unreachable station), a
+truly centred on screen, then Settings, Theme and the Haji avatar at the far
+right: all three sit in identical 56px circles on the same card colour, with
+the Settings/Theme icons in the palette text colour and the avatar image
+inside the circle. While loading (or waiting on an unreachable station), a
 full-screen `WatchingLoader` shows the Watching.im aperture animation
 (24 pre-rendered 120x120 frames under `app/resources/images/watching-mark-*.png`,
 played by `lv_animimg`), the "I'm Watching" brand line, a caption and an

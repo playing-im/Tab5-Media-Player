@@ -102,6 +102,7 @@ private:
     lv_obj_t *settings_button_ = nullptr;
     lv_obj_t *settings_icon_ = nullptr;
     lv_obj_t *avatar_ = nullptr;
+    lv_obj_t *avatar_image_ = nullptr;
     lv_obj_t *list_ = nullptr;
     WatchingLoader loader_;
     lv_timer_t *retry_timer_ = nullptr;
