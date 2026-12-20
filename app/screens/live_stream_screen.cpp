@@ -125,8 +125,18 @@ bool LiveStreamScreen::openOverlay() {
     return true;
 }
 
+void LiveStreamScreen::resetLoaderState() {
+    if (loader_hide_timer_) {
+        lv_timer_delete(loader_hide_timer_);
+        loader_hide_timer_ = nullptr;
+    }
+    loader_waiting_ = false;
+    loader_completing_ = false;
+}
+
 void LiveStreamScreen::closeOverlay() {
     if (!ui_) return;
+    resetLoaderState();
     watching_loader_destroy(loader_);
     display_manager.delete_display(ui_);
     ui_ = nullptr;
@@ -140,6 +150,7 @@ void LiveStreamScreen::closeOverlay() {
 
 void LiveStreamScreen::buildUi() {
     lv_obj_t *screen = lv_display_get_screen_active(ui_);
+    resetLoaderState();
     watching_loader_destroy(loader_);
     lv_obj_clean(screen);
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
@@ -1139,9 +1150,50 @@ void LiveStreamScreen::refresh() {
                                                                   : lv_color_hex(kMessageColor), 0);
         media_top_bar_fit_title(top_bar_, title_label_);
     }
-    if (loader_.root) {
-        lv_obj_set_hidden(loader_.root, !show_loader);
-        watching_loader_set_active(loader_, show_loader);
+    if (show_loader) {
+        if (loader_hide_timer_) {
+            lv_timer_delete(loader_hide_timer_);
+            loader_hide_timer_ = nullptr;
+        }
+        loader_completing_ = false;
+        if (!loader_waiting_) {
+            loader_waiting_ = true;
+            if (loader_.root) {
+                if (loader_.active) watching_loader_set_active(loader_, false);
+                watching_loader_set_active(loader_, true);
+            }
+        }
+        if (loader_.root) lv_obj_set_hidden(loader_.root, false);
+    } else if (loader_completing_) {
+        if (!(online && presenter_error.empty() && stream_state == StreamState::Playing)) {
+            if (loader_hide_timer_) {
+                lv_timer_delete(loader_hide_timer_);
+                loader_hide_timer_ = nullptr;
+            }
+            loader_completing_ = false;
+            if (loader_.root) lv_obj_set_hidden(loader_.root, true);
+            watching_loader_set_active(loader_, false);
+        }
+    } else if (loader_waiting_ && online && presenter_error.empty() &&
+               stream_state == StreamState::Playing) {
+        loader_waiting_ = false;
+        loader_completing_ = true;
+        if (loader_.root) {
+            lv_obj_set_hidden(loader_.root, false);
+            watching_loader_complete(loader_);
+        }
+        if (loader_hide_timer_) lv_timer_delete(loader_hide_timer_);
+        loader_hide_timer_ = lv_timer_create([](lv_timer_t *timer) {
+            auto *self = static_cast<LiveStreamScreen *>(lv_timer_get_user_data(timer));
+            self->loader_hide_timer_ = nullptr;
+            self->loader_completing_ = false;
+            if (self->loader_.root) lv_obj_set_hidden(self->loader_.root, true);
+            lv_timer_delete(timer);
+        }, 300, this);
+    } else {
+        loader_waiting_ = false;
+        if (loader_.root) lv_obj_set_hidden(loader_.root, true);
+        watching_loader_set_active(loader_, false);
     }
     if (message_label_) {
         if (message != shown_message_) {

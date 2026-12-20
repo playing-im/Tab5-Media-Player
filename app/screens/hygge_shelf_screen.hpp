@@ -106,4 +106,5 @@ private:
     lv_obj_t *list_ = nullptr;
     WatchingLoader loader_;
     lv_timer_t *retry_timer_ = nullptr;
+    lv_timer_t *reveal_timer_ = nullptr;
 };

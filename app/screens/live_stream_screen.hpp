@@ -104,6 +104,7 @@ private:
     void closeClient();
     void setError(const std::string &message);
     std::string streamError() const;
+    void resetLoaderState();
 
     std::array<Slot, kSlots> slots_;
     std::array<Slot, kAudioSlots> audio_slots_;
@@ -150,6 +151,9 @@ private:
     lv_obj_t *message_label_ = nullptr;
     lv_obj_t *detail_label_ = nullptr;
     WatchingLoader loader_;
+    lv_timer_t *loader_hide_timer_ = nullptr;
+    bool loader_waiting_ = false;
+    bool loader_completing_ = false;
     lv_timer_t *timer_ = nullptr;
     std::string shown_title_;
     std::string shown_message_;

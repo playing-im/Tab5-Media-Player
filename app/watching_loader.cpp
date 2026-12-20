@@ -10,9 +10,10 @@ static constexpr uint32_t kAmber = 0xF59E0B;
 static constexpr int32_t kMarkSize = 120;
 static constexpr int32_t kTrackWidth = 280;
 static constexpr int32_t kTrackHeight = 6;
-static constexpr int32_t kSegmentWidth = 84;
+static constexpr int32_t kFillCapPercent = 90;
 static constexpr uint32_t kMarkDurationMs = 3200;
-static constexpr uint32_t kSweepDurationMs = 1400;
+static constexpr uint32_t kProgressTickMs = 50;
+static constexpr int32_t kProgressTickMax = 5;
 
 static const void *kWatchingMarkFrames[] = {
     &watching_mark_00, &watching_mark_01, &watching_mark_02, &watching_mark_03,
@@ -23,8 +24,32 @@ static const void *kWatchingMarkFrames[] = {
     &watching_mark_20, &watching_mark_21, &watching_mark_22, &watching_mark_23,
 };
 
-static void sweep_segment(void *obj, int32_t value) {
-    lv_obj_set_x(static_cast<lv_obj_t *>(obj), value);
+static void progress_tick(lv_timer_t *timer) {
+    auto *fill = static_cast<lv_obj_t *>(lv_timer_get_user_data(timer));
+    if (!fill) return;
+    lv_obj_t *track = lv_obj_get_parent(fill);
+    if (!track) return;
+    const int32_t track_width = lv_obj_get_width(track);
+    const int32_t cap = track_width * kFillCapPercent / 100;
+    int32_t width = lv_obj_get_width(fill);
+    if (width >= cap) return;
+    const int32_t step = track_width * kProgressTickMax / 1000;
+    width += step > 1 ? step : 1;
+    if (width > cap) width = cap;
+    lv_obj_set_width(fill, width);
+}
+
+static void animate_fill_to(lv_obj_t *fill, int32_t target, uint32_t duration_ms) {
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, fill);
+    lv_anim_set_values(&anim, lv_obj_get_width(fill), target);
+    lv_anim_set_duration(&anim, duration_ms);
+    lv_anim_set_path_cb(&anim, lv_anim_path_ease_out);
+    lv_anim_set_exec_cb(&anim, [](void *obj, int32_t value) {
+        lv_obj_set_width(static_cast<lv_obj_t *>(obj), value);
+    });
+    lv_anim_start(&anim);
 }
 
 static void start_mark_animation(lv_obj_t *mark) {
@@ -35,18 +60,14 @@ static void start_mark_animation(lv_obj_t *mark) {
     lv_animimg_start(mark);
 }
 
-static void start_sweep_animation(lv_obj_t *segment) {
-    lv_obj_align(segment, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_anim_t sweep;
-    lv_anim_init(&sweep);
-    lv_anim_set_var(&sweep, segment);
-    lv_anim_set_values(&sweep, 0, kTrackWidth - kSegmentWidth);
-    lv_anim_set_duration(&sweep, kSweepDurationMs);
-    lv_anim_set_reverse_duration(&sweep, kSweepDurationMs);
-    lv_anim_set_repeat_count(&sweep, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_set_path_cb(&sweep, lv_anim_path_ease_in_out);
-    lv_anim_set_exec_cb(&sweep, sweep_segment);
-    lv_anim_start(&sweep);
+static void start_progress_animation(WatchingLoader &loader) {
+    if (!loader.fill) return;
+    lv_anim_delete(loader.fill, nullptr);
+    lv_obj_set_width(loader.fill, 0);
+    if (loader.progress_timer) {
+        lv_timer_delete(loader.progress_timer);
+    }
+    loader.progress_timer = lv_timer_create(progress_tick, kProgressTickMs, loader.fill);
 }
 
 WatchingLoader watching_loader_create(lv_obj_t *parent, uint32_t bg, uint32_t fg,
@@ -78,6 +99,7 @@ WatchingLoader watching_loader_create(lv_obj_t *parent, uint32_t bg, uint32_t fg
     lv_label_set_text(loader.caption, "Loading...");
     lv_obj_set_style_text_font(loader.caption, lv_widgets_resolved_font(LV_WIDGETS_FONT_BODY), 0);
     lv_obj_set_style_text_color(loader.caption, lv_color_hex(muted), 0);
+    lv_obj_set_style_margin_bottom(loader.caption, 12, 0);
 
     loader.track = lv_obj_create(loader.root);
     lv_obj_set_size(loader.track, kTrackWidth, kTrackHeight);
@@ -89,16 +111,16 @@ WatchingLoader watching_loader_create(lv_obj_t *parent, uint32_t bg, uint32_t fg
     lv_obj_set_scrollable(loader.track, false);
     lv_obj_set_clickable(loader.track, false);
 
-    loader.segment = lv_obj_create(loader.track);
-    lv_obj_set_size(loader.segment, kSegmentWidth, kTrackHeight);
-    lv_obj_set_style_bg_color(loader.segment, lv_color_hex(kAmber), 0);
-    lv_obj_set_style_bg_opa(loader.segment, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(loader.segment, 0, 0);
-    lv_obj_set_style_pad_all(loader.segment, 0, 0);
-    lv_obj_set_style_radius(loader.segment, kTrackHeight / 2, 0);
-    lv_obj_set_scrollable(loader.segment, false);
-    lv_obj_set_clickable(loader.segment, false);
-    lv_obj_align(loader.segment, LV_ALIGN_LEFT_MID, 0, 0);
+    loader.fill = lv_obj_create(loader.track);
+    lv_obj_set_size(loader.fill, 0, kTrackHeight);
+    lv_obj_set_style_bg_color(loader.fill, lv_color_hex(kAmber), 0);
+    lv_obj_set_style_bg_opa(loader.fill, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(loader.fill, 0, 0);
+    lv_obj_set_style_pad_all(loader.fill, 0, 0);
+    lv_obj_set_style_radius(loader.fill, kTrackHeight / 2, 0);
+    lv_obj_set_scrollable(loader.fill, false);
+    lv_obj_set_clickable(loader.fill, false);
+    lv_obj_align(loader.fill, LV_ALIGN_LEFT_MID, 0, 0);
     watching_loader_set_active(loader, true);
 
     return loader;
@@ -115,13 +137,31 @@ void watching_loader_set_caption(const WatchingLoader &loader, const char *capti
 void watching_loader_set_active(WatchingLoader &loader, bool active) {
     if (loader.active == active) return;
     loader.active = active;
+    loader.completing = false;
     if (!active) {
-        if (loader.segment) lv_anim_delete(loader.segment, nullptr);
+        if (loader.progress_timer) {
+            lv_timer_delete(loader.progress_timer);
+            loader.progress_timer = nullptr;
+        }
+        if (loader.fill) lv_anim_delete(loader.fill, nullptr);
         if (loader.mark) lv_anim_delete(loader.mark, nullptr);
         return;
     }
     if (loader.mark) start_mark_animation(loader.mark);
-    if (loader.segment) start_sweep_animation(loader.segment);
+    start_progress_animation(loader);
+}
+
+void watching_loader_complete(WatchingLoader &loader) {
+    if (!loader.fill) return;
+    loader.active = false;
+    loader.completing = true;
+    if (loader.progress_timer) {
+        lv_timer_delete(loader.progress_timer);
+        loader.progress_timer = nullptr;
+    }
+    if (loader.mark) lv_anim_delete(loader.mark, nullptr);
+    lv_anim_delete(loader.fill, nullptr);
+    animate_fill_to(loader.fill, kTrackWidth, 240);
 }
 
 void watching_loader_apply_theme(const WatchingLoader &loader, uint32_t bg, uint32_t fg,
@@ -134,7 +174,11 @@ void watching_loader_apply_theme(const WatchingLoader &loader, uint32_t bg, uint
 }
 
 void watching_loader_destroy(WatchingLoader &loader) {
-    if (loader.segment) lv_anim_delete(loader.segment, nullptr);
+    if (loader.progress_timer) {
+        lv_timer_delete(loader.progress_timer);
+        loader.progress_timer = nullptr;
+    }
+    if (loader.fill) lv_anim_delete(loader.fill, nullptr);
     if (loader.mark) lv_anim_delete(loader.mark, nullptr);
     if (loader.root) lv_obj_delete(loader.root);
     loader = {};

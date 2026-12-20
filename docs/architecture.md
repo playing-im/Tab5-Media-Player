@@ -121,7 +121,8 @@ a bigger I2S ring internal SRAM, so neither is used.
 `HyggeShelfScreen` is the boot screen of the adult handheld. It fetches the
 host station manifest (`192.168.31.242:5090/manifest`) in a worker task,
 retries while Wi-Fi is coming up, and renders three tabs in the order Videos,
-Local (Infuse/local network videos), Stories. There is no title/count header;
+Local (local network library; marked with the Infuse icon since Emby/Plex
+rows will share this tab), Stories. There is no title/count header;
 the compact toolbar has icon tabs with count badges in Haji amber, a
 full-width centre layer carrying page arrows (`1/5`) or status text so it is
 truly centred on screen, then Settings, Theme and the Haji avatar at the far
@@ -131,8 +132,9 @@ inside the circle. While loading (or waiting on an unreachable station), a
 full-screen `WatchingLoader` shows the Watching.im aperture animation
 (24 pre-rendered 120x120 frames under `app/resources/images/watching-mark-*.png`,
 played by `lv_animimg`), the "I'm Watching" brand line, a caption and an
-indeterminate amber progress segment; it is destroyed when the shelf is ready
-so harness idle detection stays animation-free. The Settings button pushes
+amber progress bar that fills left-to-right (capped while waiting) and
+completes to 100% before the shelf appears; it is destroyed when the shelf is
+ready so harness idle detection stays animation-free. The Settings button pushes
 the upstream Home screen in embedded mode (Wi-Fi/display/sound), with the
 top-left back button returning to the shelf. The Theme button toggles a
 persisted light/dark palette (`settings_shelf_dark`), using `hygge-bg.png` in
@@ -148,8 +150,8 @@ Selecting anywhere on a row POSTs its opaque id and the device's Wi-Fi IP to
 `/play`, then pushes `LiveStreamScreen` to receive the host's stream. While
 the device listens and waits for the first packet, `LiveStreamScreen` shows
 the same `WatchingLoader` animation (no "Listening on..." / "Waiting for
-video" text); it hides and stops the animation once playback starts or an
-error/end message is shown. The station answers 202 immediately and resolves
+video" text); on the first playing packet the bar completes left-to-right and
+then hides, while errors/end hide it immediately without a completion flash. The station answers 202 immediately and resolves
 in a worker: stories skip the spoken-intro `v00` and start at `p01 + v01`, then
 send each following page image at the next narration page's PTS. Videos
 resolve through yt-dlp with `--remote-components ejs:github` and optional

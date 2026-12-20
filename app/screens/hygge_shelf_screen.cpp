@@ -261,7 +261,7 @@ void HyggeShelfScreen::build() {
     };
     // Tabs: Videos, Local, Stories.
     make_tab(0, TABLER_MOVIE);
-    make_tab(1, TABLER_FOLDER_FILLED);
+    make_tab(1, TABLER_INFUSE);
     make_tab(2, TABLER_BOOK);
 
     lv_obj_t *right_group = plain_container(toolbar_);
@@ -408,6 +408,10 @@ void HyggeShelfScreen::onExit() {
         lv_timer_delete(retry_timer_);
         retry_timer_ = nullptr;
     }
+    if (reveal_timer_) {
+        lv_timer_delete(reveal_timer_);
+        reveal_timer_ = nullptr;
+    }
 }
 
 bool HyggeShelfScreen::http_call(const char *method, const char *path, const char *body,
@@ -484,7 +488,7 @@ std::shared_ptr<HyggeShelfScreen::LoadedShelf> HyggeShelfScreen::fetch_shelf() {
     auto shelf = std::make_shared<LoadedShelf>();
     std::string body;
     if (!http_call("GET", "/manifest", nullptr, &body)) {
-        shelf->status = "Start the Hygge station on 192.168.31.242:5090";
+        shelf->status = "Starting...";
         return shelf;
     }
     for (const std::string &row : json_objects(body, "videos")) {
@@ -502,8 +506,8 @@ std::shared_ptr<HyggeShelfScreen::LoadedShelf> HyggeShelfScreen::fetch_shelf() {
         item.title = json_string(row, "title");
         const std::string author = json_string(row, "author");
         const std::string kind = json_string(row, "kind");
-        item.subtitle = (author.empty() ? "Infuse" : author) + " · " +
-                        (kind == "episode" ? "Episode" : "Local");
+        item.subtitle = author.empty() ? "Infuse" : author;
+        if (kind == "episode") item.subtitle += " · Episode";
         if (item.title.empty()) item.title = "Untitled";
         if (!item.id.empty()) shelf->local.push_back(std::move(item));
     }
@@ -552,6 +556,7 @@ void HyggeShelfScreen::start_loading() {
     if (loader_.root) {
         lv_obj_set_hidden(loader_.root, false);
         watching_loader_set_caption(loader_, "Loading...");
+        if (loader_.active) watching_loader_set_active(loader_, false);
         watching_loader_set_active(loader_, true);
     }
     auto self = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
@@ -588,7 +593,18 @@ void HyggeShelfScreen::finish_loading(std::shared_ptr<LoadedShelf> result) {
         lv_timer_delete(retry_timer_);
         retry_timer_ = nullptr;
     }
-    watching_loader_destroy(loader_);
+    if (loader_.root) {
+        watching_loader_complete(loader_);
+        if (reveal_timer_) lv_timer_delete(reveal_timer_);
+        reveal_timer_ = lv_timer_create([](lv_timer_t *timer) {
+            auto *self = static_cast<HyggeShelfScreen *>(lv_timer_get_user_data(timer));
+            self->reveal_timer_ = nullptr;
+            watching_loader_destroy(self->loader_);
+            self->rebuild_list();
+            lv_timer_delete(timer);
+        }, 300, this);
+        return;
+    }
     rebuild_list();
 }
 
