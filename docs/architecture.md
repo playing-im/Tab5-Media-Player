@@ -119,8 +119,9 @@ a bigger I2S ring internal SRAM, so neither is used.
 ## Hygge shelf
 
 `HyggeShelfScreen` is the boot screen of the adult handheld. It fetches the
-host station manifest (`192.168.31.242:5090/manifest`) in a worker task,
-retries while Wi-Fi is coming up, and renders three tabs in the order Videos,
+host station manifest (`192.168.31.242:5090/manifest?member=<slug>`) in a
+worker task, retries while Wi-Fi is coming up, and renders three tabs in the
+order Videos,
 Local (local network library; marked with the Infuse icon since Emby/Plex
 rows will share this tab), Stories. There is no title/count header;
 the compact toolbar has icon tabs with count badges in Haji amber, a
@@ -128,7 +129,10 @@ full-width centre layer carrying page arrows (`1/5`) or status text so it is
 truly centred on screen, then Settings, Theme and the Haji avatar at the far
 right: all three sit in identical 56px circles on the same card colour, with
 the Settings/Theme icons in the palette text colour and the avatar image
-inside the circle. While loading (or waiting on an unreachable station), a
+inside the circle. Tapping the avatar toggles the active member profile
+(`hygge` ↔ `benben`): the avatar swaps between the Haji and Benben light/dark
+resources, the manifest reloads through the Watching.im loader, the collection
+stack clears and the first non-empty tab is selected (Benben lands on Local). While loading (or waiting on an unreachable station), a
 full-screen `WatchingLoader` shows the Watching.im aperture animation
 (24 pre-rendered 120x120 frames under `app/resources/images/watching-mark-*.png`,
 played by `lv_animimg`), the "I'm Watching" brand line, a caption and an
@@ -145,11 +149,14 @@ thumbnails; partial pages split the items evenly across the two columns.
 Stories use a five-column page of vertical cards with 220x330 posters
 (`cover-vertical.jpg` when present) and 5 stories per page. Posters are
 fetched from `/poster?id=&w=&h=`. Empty poster failures simply leave the
-text row/card. Playlist rows from the manifest (`kind: "playlist"`) carry an
-amber playlist badge with the item count on the thumbnail and a
-`· Playlist` subtitle; tapping one fetches `/playlist?id=...` and opens an
-in-place child list with a back button + playlist title in place of the tabs
-(so future Infuse series can reuse the same sub-list view).
+text row/card. Collection rows (`kind: "playlist"`, `"series"`, `"season"`)
+carry an amber playlist badge with `item_count` on the thumbnail; series
+cards show `N seasons · M episodes`, season cards show episode counts, and
+episode rows show their `SxxExx` code. Tapping a collection pushes a frame on
+an in-place collection stack (fetched from `/playlist?id=...`) with a back
+button + title replacing the tabs; back pops one level, so Benben's Infuse
+library navigates series → season → episode while YouTube playlists keep the
+same one-level sub-list behavior. Only leaf rows call `/play`.
 
 Selecting anywhere on a row POSTs its opaque id and the device's Wi-Fi IP to
 `/play`, then pushes `LiveStreamScreen` to receive the host's stream. While

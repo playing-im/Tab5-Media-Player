@@ -154,26 +154,26 @@ const HyggeShelfScreen::Palette &HyggeShelfScreen::palette() const {
 }
 
 int HyggeShelfScreen::page_size() const {
-    if (in_playlist_) return 10;
+    if (in_collection()) return 10;
     return tab_ == 2 ? 5 : 10;
 }
 
 const std::vector<HyggeShelfScreen::Item> &HyggeShelfScreen::current_items() const {
-    if (in_playlist_) return playlist_items_;
+    if (in_collection()) return collections_.back().items;
     if (tab_ == 1) return local_;
     if (tab_ == 2) return stories_;
     return videos_;
 }
 
 std::vector<HyggeShelfScreen::Item> &HyggeShelfScreen::current_items() {
-    if (in_playlist_) return playlist_items_;
+    if (in_collection()) return collections_.back().items;
     if (tab_ == 1) return local_;
     if (tab_ == 2) return stories_;
     return videos_;
 }
 
 int &HyggeShelfScreen::current_page() {
-    return in_playlist_ ? playlist_page_ : pages_[tab_];
+    return in_collection() ? collections_.back().page : pages_[tab_];
 }
 
 int HyggeShelfScreen::page_count() const {
@@ -285,7 +285,7 @@ void HyggeShelfScreen::build() {
     lv_obj_set_style_text_font(playlist_back_icon_, &icon_36, 0);
     lv_obj_center(playlist_back_icon_);
     lv_obj_add_event_fn(playlist_back_, LV_EVENT_CLICKED, [this](lv_event_t *) {
-        close_playlist();
+        close_collection();
     });
     playlist_title_label_ = lv_label_create(playlist_header_);
     lv_obj_set_width(playlist_title_label_, 330);
@@ -321,21 +321,19 @@ void HyggeShelfScreen::build() {
         open_settings();
     });
 
-    avatar_ = lv_obj_create(right_group);
+    avatar_ = card_button(right_group, p.card, 28);
     lv_obj_set_size(avatar_, 56, 56);
     lv_obj_set_style_bg_color(avatar_, lv_color_hex(p.card), 0);
     lv_obj_set_style_bg_opa(avatar_, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(avatar_, 28, 0);
-    lv_obj_set_style_border_width(avatar_, 0, 0);
-    lv_obj_set_style_pad_all(avatar_, 0, 0);
-    lv_obj_set_scrollable(avatar_, false);
-    lv_obj_set_clickable(avatar_, false);
     avatar_image_ = lv_image_create(avatar_);
     lv_obj_set_size(avatar_image_, 56, 56);
+    lv_obj_set_clickable(avatar_image_, false);
     lv_obj_center(avatar_image_);
-    lv_image_set_src(avatar_image_, dark_ ? &haji_avatar_dark : &haji_avatar_light);
+    lv_obj_add_event_fn(avatar_, LV_EVENT_CLICKED, [this](lv_event_t *) {
+        toggle_member();
+    });
 
-    // Rightmost order: Settings, Theme, Haji avatar.
+    // Rightmost order: Settings, Theme, profile avatar.
     lv_obj_move_to_index(theme_button_, 1);
 
     list_ = plain_container(root_);
@@ -382,7 +380,14 @@ void HyggeShelfScreen::apply_theme() {
         lv_obj_set_style_bg_opa(avatar_, LV_OPA_COVER, 0);
     }
     if (avatar_image_) {
-        lv_image_set_src(avatar_image_, dark_ ? &haji_avatar_dark : &haji_avatar_light);
+        const bool benben = member_ == "benben";
+        if (benben) {
+            lv_image_set_src(avatar_image_,
+                             dark_ ? &benben_avatar_dark : &benben_avatar_light);
+        } else {
+            lv_image_set_src(avatar_image_,
+                             dark_ ? &haji_avatar_dark : &haji_avatar_light);
+        }
     }
     if (page_prev_) lv_obj_set_style_bg_color(page_prev_, lv_color_hex(p.card), 0);
     if (page_next_) lv_obj_set_style_bg_color(page_next_, lv_color_hex(p.card), 0);
@@ -412,24 +417,14 @@ void HyggeShelfScreen::toggle_theme() {
 }
 
 void HyggeShelfScreen::onEnter() {
-    if (!loaded_) start_loading();
+    if (!loaded_ && !loading_) start_loading();
     rebuild_list();
-    if (!loaded_ && !retry_timer_) {
-        retry_timer_ = lv_timer_create([](lv_timer_t *timer) {
-            auto *self = static_cast<HyggeShelfScreen *>(lv_timer_get_user_data(timer));
-            if (self->loaded_) {
-                lv_timer_pause(timer);
-                return;
-            }
-            self->start_loading();
-        }, 2500, this);
-    }
 }
 
 void HyggeShelfScreen::onAppear() {
-    if (!loaded_) {
-        if (!loading_) start_loading();
-    } else {
+    if (!loaded_ && !loading_) {
+        start_loading();
+    } else if (loaded_) {
         status_.clear();
     }
     rebuild_list();
@@ -520,10 +515,13 @@ void HyggeShelfScreen::attach_poster(Item &item, uint16_t width, uint16_t height
     item.poster = std::move(poster);
 }
 
-std::shared_ptr<HyggeShelfScreen::LoadedShelf> HyggeShelfScreen::fetch_shelf() {
+std::shared_ptr<HyggeShelfScreen::LoadedShelf> HyggeShelfScreen::fetch_shelf(
+    const std::string &member) {
     auto shelf = std::make_shared<LoadedShelf>();
+    shelf->member = member;
     std::string body;
-    if (!http_call("GET", "/manifest", nullptr, &body)) {
+    const std::string path = "/manifest?member=" + member;
+    if (!http_call("GET", path.c_str(), nullptr, &body)) {
         shelf->status = "Starting...";
         return shelf;
     }
@@ -531,22 +529,52 @@ std::shared_ptr<HyggeShelfScreen::LoadedShelf> HyggeShelfScreen::fetch_shelf() {
         Item item;
         item.id = json_string(row, "id");
         item.title = json_string(row, "title");
-        item.subtitle = json_string(row, "author");
-        item.playlist = json_string(row, "kind") == "playlist";
+        item.kind = json_string(row, "kind");
+        if (item.kind.empty()) item.kind = "video";
         item.item_count = json_int(row, "item_count", 0);
+        item.collection = item.kind == "playlist" || item.kind == "series" ||
+                          item.kind == "season";
+        const std::string author = json_string(row, "author");
+        item.subtitle = author;
         if (item.title.empty()) item.title = "Untitled";
-        if (item.subtitle.empty()) item.subtitle = item.playlist ? "YouTube" : "Hygge";
-        if (item.playlist) item.subtitle += " · Playlist";
+        if (item.collection) {
+            if (item.subtitle.empty()) item.subtitle = "YouTube";
+            if (item.kind == "playlist") item.subtitle += " · Playlist";
+            else if (item.kind == "series") item.subtitle += " · Series";
+        } else if (item.subtitle.empty()) {
+            item.subtitle = "Hygge";
+        }
         if (!item.id.empty()) shelf->videos.push_back(std::move(item));
     }
     for (const std::string &row : json_objects(body, "local")) {
         Item item;
         item.id = json_string(row, "id");
         item.title = json_string(row, "title");
+        item.kind = json_string(row, "kind");
+        if (item.kind.empty()) item.kind = "movie";
+        item.item_count = json_int(row, "item_count", 0);
+        item.season_count = json_int(row, "season_count", 0);
+        item.collection = item.kind == "series" || item.kind == "season" ||
+                          item.kind == "playlist";
         const std::string author = json_string(row, "author");
-        const std::string kind = json_string(row, "kind");
-        item.subtitle = author.empty() ? "Infuse" : author;
-        if (kind == "episode") item.subtitle += " · Episode";
+        if (item.kind == "series") {
+            if (item.season_count > 0 || item.item_count > 0) {
+                item.subtitle = std::to_string(item.season_count) +
+                                (item.season_count == 1 ? " season" : " seasons") + " · " +
+                                std::to_string(item.item_count) +
+                                (item.item_count == 1 ? " episode" : " episodes");
+            } else {
+                item.subtitle = author.empty() ? "Infuse" : author;
+            }
+        } else if (item.kind == "season") {
+            item.subtitle = item.item_count > 0
+                                ? std::to_string(item.item_count) + " episodes"
+                                : (author.empty() ? "Season" : author);
+        } else if (item.kind == "episode") {
+            item.subtitle = author.empty() ? "Episode" : author;
+        } else {
+            item.subtitle = author.empty() ? "Infuse" : author;
+        }
         if (item.title.empty()) item.title = "Untitled";
         if (!item.id.empty()) shelf->local.push_back(std::move(item));
     }
@@ -554,6 +582,7 @@ std::shared_ptr<HyggeShelfScreen::LoadedShelf> HyggeShelfScreen::fetch_shelf() {
         Item item;
         item.id = json_string(row, "id");
         item.title = json_string(row, "title");
+        item.kind = "audio_story";
         if (item.title.empty()) item.title = "Untitled";
         const int pages = json_int(row, "page_count", 0);
         item.subtitle = std::to_string(pages) + " pages";
@@ -574,8 +603,9 @@ std::shared_ptr<HyggeShelfScreen::LoadedShelf> HyggeShelfScreen::fetch_shelf() {
 void HyggeShelfScreen::load_task(void *arg) {
     auto *context = static_cast<LoadTaskContext *>(arg);
     const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
+    const std::string member = context->member;
     delete context;
-    auto result = fetch_shelf();
+    auto result = fetch_shelf(member);
     lv_lock();
     lv_async_call([weak, result] {
         if (auto self = weak.lock()) self->finish_loading(result);
@@ -589,17 +619,32 @@ void HyggeShelfScreen::load_task(void *arg) {
 }
 
 void HyggeShelfScreen::start_loading() {
-    if (loaded_ || loading_) return;
+    if (loading_) return;
     loading_ = true;
+    loaded_ = false;
     status_.clear();
+    if (reveal_timer_) {
+        lv_timer_delete(reveal_timer_);
+        reveal_timer_ = nullptr;
+    }
     if (loader_.root) {
         lv_obj_set_hidden(loader_.root, false);
         watching_loader_set_caption(loader_, "Loading...");
         if (loader_.active) watching_loader_set_active(loader_, false);
         watching_loader_set_active(loader_, true);
     }
+    if (!retry_timer_) {
+        retry_timer_ = lv_timer_create([](lv_timer_t *timer) {
+            auto *self = static_cast<HyggeShelfScreen *>(lv_timer_get_user_data(timer));
+            if (self->loaded_) {
+                lv_timer_pause(timer);
+                return;
+            }
+            self->start_loading();
+        }, 2500, this);
+    }
     auto self = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
-    auto *context = new LoadTaskContext{ self };
+    auto *context = new LoadTaskContext{ self, requested_member_ };
 #ifdef ESP_PLATFORM
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
         load_task, "shelf_load", 12288, context, 2, nullptr, tskNO_AFFINITY,
@@ -618,14 +663,21 @@ void HyggeShelfScreen::start_loading() {
 void HyggeShelfScreen::finish_loading(std::shared_ptr<LoadedShelf> result) {
     loading_ = false;
     if (!result || !result->ok) {
-        status_ = result && !result->status.empty() ? result->status : "Could not load the Hygge shelf";
+        status_ = result && !result->status.empty() ? result->status : "Could not load the shelf";
         if (loader_.root) watching_loader_set_caption(loader_, status_.c_str());
         return;
     }
+    member_ = result->member.empty() ? member_ : result->member;
+    requested_member_ = member_;
     videos_ = std::move(result->videos);
     local_ = std::move(result->local);
     stories_ = std::move(result->stories);
+    collections_.clear();
     pages_[0] = pages_[1] = pages_[2] = 0;
+    if (!videos_.empty()) tab_ = 0;
+    else if (!local_.empty()) tab_ = 1;
+    else if (!stories_.empty()) tab_ = 2;
+    else tab_ = 0;
     status_.clear();
     loaded_ = true;
     if (retry_timer_) {
@@ -638,7 +690,7 @@ void HyggeShelfScreen::finish_loading(std::shared_ptr<LoadedShelf> result) {
         reveal_timer_ = lv_timer_create([](lv_timer_t *timer) {
             auto *self = static_cast<HyggeShelfScreen *>(lv_timer_get_user_data(timer));
             self->reveal_timer_ = nullptr;
-            watching_loader_destroy(self->loader_);
+            if (self->loader_.root) lv_obj_set_hidden(self->loader_.root, true);
             self->rebuild_list();
             lv_timer_delete(timer);
         }, 300, this);
@@ -648,7 +700,7 @@ void HyggeShelfScreen::finish_loading(std::shared_ptr<LoadedShelf> result) {
 }
 
 void HyggeShelfScreen::select_tab(int tab) {
-    if (in_playlist_ || tab < 0 || tab > 2 || tab == tab_) return;
+    if (in_collection() || tab < 0 || tab > 2 || tab == tab_) return;
     tab_ = tab;
     rebuild_list();
 }
@@ -664,11 +716,11 @@ void HyggeShelfScreen::change_page(int delta) {
 
 void HyggeShelfScreen::rebuild_toolbar() {
     const Palette &p = palette();
-    if (tabs_) lv_obj_set_hidden(tabs_, in_playlist_);
+    if (tabs_) lv_obj_set_hidden(tabs_, in_collection());
     if (playlist_header_) {
-        lv_obj_set_hidden(playlist_header_, !in_playlist_);
-        if (playlist_title_label_ && in_playlist_) {
-            lv_label_set_text(playlist_title_label_, playlist_title_.c_str());
+        lv_obj_set_hidden(playlist_header_, !in_collection());
+        if (playlist_title_label_ && in_collection()) {
+            lv_label_set_text(playlist_title_label_, collections_.back().title.c_str());
         }
     }
     const int counts[3] = {
@@ -756,7 +808,7 @@ void HyggeShelfScreen::rebuild_list() {
     const int end = std::min<int>(start + size, items.size());
     const int32_t line_height = lv_font_get_line_height(body_font());
 
-    if (tab_ == 2 && !in_playlist_) {
+    if (tab_ == 2 && !in_collection()) {
         for (int i = start; i < end; i++) {
             const Item &item = items[static_cast<std::size_t>(i)];
             lv_obj_t *card = card_button(list_, p.card, 20);
@@ -831,7 +883,7 @@ void HyggeShelfScreen::rebuild_list() {
                 lv_obj_t *thumb = lv_image_create(thumb_wrap);
                 lv_image_set_src(thumb, &item.poster->dsc);
                 lv_obj_center(thumb);
-                if (item.playlist) {
+                if (item.collection) {
                     lv_obj_t *badge = lv_obj_create(thumb_wrap);
                     lv_obj_set_size(badge, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
                     lv_obj_align(badge, LV_ALIGN_BOTTOM_RIGHT, -4, -4);
@@ -880,18 +932,28 @@ void HyggeShelfScreen::rebuild_list() {
             lv_obj_set_style_text_color(sub, lv_color_hex(p.muted), 0);
             lv_label_set_text(sub, item.subtitle.c_str());
             lv_obj_add_event_fn(row, LV_EVENT_CLICKED, [this, item](lv_event_t *) {
-                if (item.playlist) open_playlist(item);
+                if (item.collection) open_collection(item);
                 else play(item);
             });
         }
     }
 }
 
-void HyggeShelfScreen::open_playlist(const Item &item) {
+void HyggeShelfScreen::toggle_member() {
+    if (loading_) return;
+    requested_member_ = member_ == "hygge" ? "benben" : "hygge";
+    member_ = requested_member_;
+    collections_.clear();
+    status_.clear();
+    apply_theme();
+    start_loading();
+}
+
+void HyggeShelfScreen::open_collection(const Item &item) {
     std::string response;
     const std::string path = "/playlist?id=" + item.id;
     if (!http_call("GET", path.c_str(), nullptr, &response)) {
-        status_ = "Could not load playlist";
+        status_ = "Could not load list";
         rebuild_list();
         return;
     }
@@ -900,33 +962,55 @@ void HyggeShelfScreen::open_playlist(const Item &item) {
         Item child;
         child.id = json_string(row, "id");
         child.title = json_string(row, "title");
-        child.subtitle = json_string(row, "author");
+        child.kind = json_string(row, "kind");
+        if (child.kind.empty()) child.kind = "video";
+        child.item_count = json_int(row, "item_count", 0);
+        child.season_count = json_int(row, "season_count", 0);
+        child.collection = child.kind == "playlist" || child.kind == "series" ||
+                           child.kind == "season";
+        const std::string author = json_string(row, "author");
+        if (child.kind == "season") {
+            child.subtitle = child.item_count > 0
+                                 ? std::to_string(child.item_count) + " episodes"
+                                 : (author.empty() ? "Season" : author);
+        } else if (child.kind == "series") {
+            if (child.season_count > 0 || child.item_count > 0) {
+                child.subtitle = std::to_string(child.season_count) +
+                                 (child.season_count == 1 ? " season" : " seasons") + " · " +
+                                 std::to_string(child.item_count) +
+                                 (child.item_count == 1 ? " episode" : " episodes");
+            } else {
+                child.subtitle = author.empty() ? "Infuse" : author;
+            }
+        } else if (child.kind == "episode") {
+            child.subtitle = author.empty() ? "Episode" : author;
+        } else if (child.kind == "playlist") {
+            child.subtitle = (author.empty() ? "YouTube" : author) + " · Playlist";
+        } else {
+            child.subtitle = author.empty() ? "YouTube" : author;
+        }
         if (child.title.empty()) child.title = "Untitled";
-        if (child.subtitle.empty()) child.subtitle = "YouTube";
         if (!child.id.empty()) items.push_back(std::move(child));
     }
     if (items.empty()) {
-        status_ = "Playlist is empty";
+        status_ = "List is empty";
         rebuild_list();
         return;
     }
     for (Item &child : items) attach_poster(child, kVideoPosterWidth, kVideoPosterHeight);
-    playlist_items_ = std::move(items);
-    playlist_title_ = item.title;
-    playlist_id_ = item.id;
-    playlist_page_ = 0;
-    in_playlist_ = true;
+    CollectionFrame frame;
+    frame.id = item.id;
+    frame.title = item.title;
+    frame.items = std::move(items);
+    frame.page = 0;
+    collections_.push_back(std::move(frame));
     status_.clear();
     rebuild_list();
 }
 
-void HyggeShelfScreen::close_playlist() {
-    if (!in_playlist_) return;
-    in_playlist_ = false;
-    playlist_items_.clear();
-    playlist_title_.clear();
-    playlist_id_.clear();
-    playlist_page_ = 0;
+void HyggeShelfScreen::close_collection() {
+    if (collections_.empty()) return;
+    collections_.pop_back();
     status_.clear();
     rebuild_list();
 }

@@ -155,6 +155,18 @@
       "format": "RGB565A8",
       "width": 120,
       "height": 120
+    },
+    "benben_avatar_light": {
+      "file": "images/benben-avatar-light.png",
+      "format": "RGB565A8",
+      "width": 56,
+      "height": 56
+    },
+    "benben_avatar_dark": {
+      "file": "images/benben-avatar-dark.png",
+      "format": "RGB565A8",
+      "width": 56,
+      "height": 56
     }
   },
   "font": {

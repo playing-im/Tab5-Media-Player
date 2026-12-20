@@ -29,13 +29,23 @@ private:
         std::string id;
         std::string title;
         std::string subtitle;
+        std::string kind;
         bool story = false;
-        bool playlist = false;
+        bool collection = false;
         int item_count = 0;
+        int season_count = 0;
         std::shared_ptr<Poster> poster;
     };
 
+    struct CollectionFrame {
+        std::string id;
+        std::string title;
+        std::vector<Item> items;
+        int page = 0;
+    };
+
     struct LoadedShelf {
+        std::string member;
         std::vector<Item> videos;
         std::vector<Item> local;
         std::vector<Item> stories;
@@ -45,6 +55,7 @@ private:
 
     struct LoadTaskContext {
         std::weak_ptr<HyggeShelfScreen> weak;
+        std::string member;
     };
 
     struct Palette {
@@ -60,7 +71,7 @@ private:
     void start_loading();
     void finish_loading(std::shared_ptr<LoadedShelf> result);
     static void load_task(void *arg);
-    static std::shared_ptr<LoadedShelf> fetch_shelf();
+    static std::shared_ptr<LoadedShelf> fetch_shelf(const std::string &member);
     static void attach_poster(Item &item, uint16_t width, uint16_t height);
     void rebuild_list();
     void rebuild_toolbar();
@@ -69,9 +80,11 @@ private:
     void select_tab(int tab);
     void change_page(int delta);
     void open_settings();
-    void open_playlist(const Item &item);
-    void close_playlist();
+    void toggle_member();
+    void open_collection(const Item &item);
+    void close_collection();
     void play(const Item &item);
+    bool in_collection() const { return !collections_.empty(); }
     const Palette &palette() const;
     int page_size() const;
     int page_count() const;
@@ -84,16 +97,14 @@ private:
     std::vector<Item> videos_;
     std::vector<Item> stories_;
     std::vector<Item> local_;
-    std::vector<Item> playlist_items_;
-    std::string playlist_title_;
-    std::string playlist_id_;
+    std::vector<CollectionFrame> collections_;
     int pages_[3] = { 0, 0, 0 };
-    int playlist_page_ = 0;
-    bool in_playlist_ = false;
     bool loaded_ = false;
     bool loading_ = false;
     bool dark_ = false;
     int tab_ = 0;
+    std::string member_ = "hygge";
+    std::string requested_member_ = "hygge";
     std::string status_;
 
     lv_obj_t *toolbar_ = nullptr;
