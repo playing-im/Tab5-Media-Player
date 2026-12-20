@@ -30,6 +30,9 @@ void settings_commit();
 int settings_display_brightness();
 void settings_set_display_brightness(int percent);
 
+uint32_t settings_screen_timeout_s();
+void settings_set_screen_timeout_s(uint32_t seconds);
+
 bsp_pixel_format_t settings_display_pixel_format();
 esp_err_t settings_set_display_pixel_format(bsp_pixel_format_t format);
 

@@ -4,6 +4,7 @@
  */
 
 #include "settings.hpp"
+#include "eco_screen.hpp"
 #include "media_player.hpp"
 #include "nvs_flash.h"
 #include "ui_orientation.hpp"
@@ -212,6 +213,11 @@ Setting<"browserlayout", uint8_t, +[](int layout) -> uint8_t {
     return layout >= 0 && layout < kBrowserLayouts ? layout : 0;
 }> s_browser_layout{(uint8_t)BrowserLayout::Compact};
 
+Setting<"screentimeout", uint32_t, +[](uint32_t seconds) -> uint32_t {
+    return seconds == 0 ? (uint32_t)0
+                        : std::clamp(seconds, (uint32_t)1, (uint32_t)7200);
+}> s_screen_timeout{1800};
+
 Setting<"shelfdark", uint8_t, sanitize_flag> s_shelf_dark{0};
 
 template <typename Fn>
@@ -241,6 +247,7 @@ void for_each_setting(Fn &&fn) {
     fn(s_video_input_interval);
     fn(s_video_input_stretch);
     fn(s_browser_layout);
+    fn(s_screen_timeout);
     fn(s_shelf_dark);
 }
 
@@ -276,6 +283,16 @@ int settings_display_brightness() {
 void settings_set_display_brightness(int percent) {
     if (!s_display_brightness.set(percent)) return;
     bsp_display_set_brightness(s_display_brightness.get());
+    eco_screen::activity();
+}
+
+uint32_t settings_screen_timeout_s() {
+    return s_screen_timeout.get();
+}
+
+void settings_set_screen_timeout_s(uint32_t seconds) {
+    if (!s_screen_timeout.set(seconds)) return;
+    eco_screen::set_timeout_ms(s_screen_timeout.get() * 1000u);
 }
 
 bsp_pixel_format_t settings_display_pixel_format() {

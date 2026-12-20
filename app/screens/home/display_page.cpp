@@ -58,6 +58,24 @@ void DisplayPage::build(lv_obj_t *contents) {
 
     lv_hor_separator_create(section);
 
+    row = lv_setting_row_create(section, "Screen Timeout");
+    static constexpr uint32_t kTimeoutValues[] = {0, 600, 1200, 1800, 3600, 7200};
+    int timeout_index = 3;
+    for (int i = 0; i < 6; i++) {
+        if (settings_screen_timeout_s() == kTimeoutValues[i]) {
+            timeout_index = i;
+            break;
+        }
+    }
+    lv_setting_segmented_create(row, {"Off", "10m", "20m", "30m", "60m", "120m"},
+                                timeout_index,
+                                [](lv_obj_t *, int index) {
+        settings_set_screen_timeout_s(kTimeoutValues[index]);
+        settings_commit();
+    });
+
+    lv_hor_separator_create(section);
+
     row = lv_setting_row_create(section, "Rotation Lock");
     lv_setting_switch_create(row, settings_rotation_locked(), [](lv_obj_t *, bool locked) {
         settings_set_rotation_lock(locked);

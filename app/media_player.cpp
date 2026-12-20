@@ -5,6 +5,7 @@
 
 #include "media_player.hpp"
 #include "audio/audio_output.hpp"
+#include "eco_screen.hpp"
 #include "display_manager.hpp"
 #include "lvgl.hpp"
 #include "esp_log.h"
@@ -265,6 +266,8 @@ void app_entry() {
     ESP_LOGI(TAG, "internal heap free after usb init: %u",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 #endif
+
+    eco_screen::init(lv_display_get_default());
 
     lv_async_call([] {
         media_cache_start();

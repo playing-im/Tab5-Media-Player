@@ -1051,5 +1051,5 @@ void HyggeShelfScreen::play(const Item &item) {
         add_part(item.title);
         if (!parts.empty()) player_title = parts;
     }
-    screen_manager.push(std::make_shared<LiveStreamScreen>(player_title));
+    screen_manager.push(std::make_shared<LiveStreamScreen>(player_title, item.story));
 }

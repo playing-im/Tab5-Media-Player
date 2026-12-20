@@ -3,6 +3,7 @@
 #include "live_stream_screen.hpp"
 
 #include "audio/audio_output.hpp"
+#include "eco_screen.hpp"
 #include "media/media_cache.hpp"
 #include "media_player.hpp"
 #include "playback/player.hpp"
@@ -88,8 +89,8 @@ static lv_obj_t *create_bar(lv_obj_t *parent, int32_t width, int32_t height, lv_
     return bar;
 }
 
-LiveStreamScreen::LiveStreamScreen(std::string title)
-    : media_title_(std::move(title)) {}
+LiveStreamScreen::LiveStreamScreen(std::string title, bool story)
+    : media_title_(std::move(title)), story_(story) {}
 
 void LiveStreamScreen::build() {
     lv_obj_set_style_bg_color(root_, lv_color_black(), 0);
@@ -191,6 +192,7 @@ void LiveStreamScreen::closeOverlay() {
     if (!ui_) return;
     resetLoaderState();
     watching_loader_destroy(loader_);
+    eco_screen::detach(ui_);
     display_manager.delete_display(ui_);
     ui_ = nullptr;
     top_bar_ = nullptr;
@@ -249,6 +251,7 @@ void LiveStreamScreen::buildUi() {
 
     /* Settle the bars while their initial invalidations can still be dropped. */
     lv_obj_update_layout(screen);
+    eco_screen::attach(ui_);
 }
 
 void LiveStreamScreen::buildTopBar(lv_obj_t *parent) {
@@ -352,6 +355,7 @@ void LiveStreamScreen::onEnter() {
         showStartError({});
         return;
     }
+    eco_screen::playback_begin(!story_);
 
     const SharedSram sram = media_player_acquire_sram();
     sram_acquired_ = true;
@@ -398,6 +402,7 @@ void LiveStreamScreen::onExit() {
         lv_timer_delete(timer_);
         timer_ = nullptr;
     }
+    eco_screen::playback_end();
     stopStream();
     closeOverlay();
     if (presenter_started_) {
@@ -1191,6 +1196,7 @@ void LiveStreamScreen::tick() {
         }
         return;
     }
+    if (eco_screen::is_screen_off()) return;
     refresh();
     if (mode_ != UiMode::Bars || state_.load() != StreamState::Playing) return;
     if (lv_display_get_inactive_time(nullptr) < kAutoHideMs) return;

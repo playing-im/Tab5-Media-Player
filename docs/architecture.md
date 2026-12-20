@@ -194,6 +194,24 @@ The font chain uses the combined NotoSansCJK subset (see
 [`fonts.md`](fonts.md)) so Traditional/Simplified Chinese Hygge titles and
 Japanese file names render without placeholder boxes.
 
+## Idle screen-off eco mode
+
+`app/eco_screen.{hpp,cpp}` is a display-only state machine
+`Awake → ScreenOff → WakeFade → Awake`. After the persisted `screentimeout`
+setting (default 1800 s; Display page: Off / 10 / 20 / 30 / 60 / 120 min) the
+backlight goes straight to 0 — there is no Dim stage. LVGL inactivity is the
+idle clock, and `eco_screen::activity()` resets it for programmatic changes.
+Wake restores the saved brightness over 300 ms.
+
+The wake overlay lives on the active LVGL display's top layer, not the default
+display: during a Live Stream the main shelf is hidden and the stream overlay
+is a separate display. The overlay consumes the waking contact until release
+with `lv_indev_wait_release`, so the first tap does not activate a shelf card.
+`LiveStreamScreen` reports whether the stream is video; active video holds the
+screen awake, while audio stories may enter ScreenOff and keep playing. The
+story UI timer pauses while the panel is off and repaints on wake. Eco state is
+never persisted; boot starts Awake and a restored brightness still applies.
+
 ## Orientation
 
 `app/ui_orientation.cpp` follows `bsp_imu_get_orientation()` for all four
