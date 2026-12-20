@@ -615,7 +615,7 @@ void VideoPlayerScreen::buildVolumeRow(lv_obj_t *parent) {
     lv_obj_t *mute = media_icon_button(create_side_box(row, side), kIconButton, &icon_36,
                                        TABLER_VOLUME, lv_color_white(), &volume_label_);
 
-    volume_slider_ = media_slider(row, 100, lv_color_white(), lv_color_hex(kTrackColor));
+    volume_slider_ = media_slider(row, kMaxAudioVolume, lv_color_white(), lv_color_hex(kTrackColor));
     lv_obj_set_width(volume_slider_, portrait ? kPortraitSlider : kVolumeSlider);
     media_volume_bind(mute, volume_label_, volume_slider_);
 

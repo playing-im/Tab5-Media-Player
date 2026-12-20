@@ -13,7 +13,8 @@
 #include "slideshow/transition.hpp"
 
 inline constexpr int kMinDisplayBrightness = 1;
-inline constexpr int kDefaultSpeakerVolume = 60;
+inline constexpr int kMaxAudioVolume = 150;
+inline constexpr int kDefaultSpeakerVolume = 100;
 inline constexpr int kDefaultHeadphoneVolume = 40;
 inline constexpr int kDefaultUsbVolume = 40;
 inline constexpr int kMinSlideshowInterval = 5;

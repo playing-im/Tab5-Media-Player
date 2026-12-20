@@ -154,7 +154,7 @@ Setting<"rotation", uint8_t, +[](int value) -> uint8_t {
 }> s_rotation{0};
 
 constexpr auto clamp_volume = +[](int percent) -> uint8_t {
-    return std::clamp(percent, 0, 100);
+    return std::clamp(percent, 0, kMaxAudioVolume);
 };
 
 Setting<"spkvolume", uint8_t, clamp_volume> s_speaker_volume{kDefaultSpeakerVolume};

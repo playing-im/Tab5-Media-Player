@@ -648,8 +648,10 @@ audio drops have separate counters because a raw-audio burst otherwise looks
 identical to decoder backpressure in the UI.
 
 The audio task writes the same timeline's PCM directly to `audio_output`, not
-through `audio_decoder`. It waits for the first packet's deadline, then relies
-on `audio_output_write` backpressure for pacing and sleeps only across a real
+through `audio_decoder`. It waits for an 8-packet pre-buffer (up to 250 ms)
+and the first packet's deadline before opening output, so narration does not
+start dry and stutter for the first second; it then relies on
+`audio_output_write` backpressure for pacing and sleeps only across a real
 gap. Slots are released after write or drop; stop/exit flushes both queues and
 the presenter and closes the socket before freeing the PSRAM pool. Raw PCM data
 must be writable because `audio_output_write` may filter it in place.

@@ -14,6 +14,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -106,6 +107,8 @@ private:
     void setError(const std::string &message);
     std::string streamError() const;
     void resetLoaderState();
+    void setLoaderVisible(bool visible);
+    void repaintLastFrame();
 
     std::array<Slot, kSlots> slots_;
     std::array<Slot, kAudioSlots> audio_slots_;
@@ -155,6 +158,12 @@ private:
     lv_timer_t *loader_hide_timer_ = nullptr;
     bool loader_waiting_ = false;
     bool loader_completing_ = false;
+    bool loader_visible_ = false;
+    uint8_t *last_frame_ = nullptr;
+    std::atomic<std::size_t> last_frame_len_{ 0 };
+    std::atomic<uint32_t> last_frame_generation_{ 0 };
+    int64_t last_frame_copy_us_ = 0;
+    std::mutex last_frame_lock_;
     lv_timer_t *timer_ = nullptr;
     std::string media_title_;
     std::string shown_title_;

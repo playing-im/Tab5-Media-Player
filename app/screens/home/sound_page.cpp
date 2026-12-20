@@ -21,7 +21,7 @@ void SoundPage::build(lv_obj_t *contents) {
     auto value = lv_setting_value_create(row);
     set_volume_text(value, audio_output_volume());
 
-    auto slider = lv_setting_slider_create(section, 0, 100, audio_output_volume());
+    auto slider = lv_setting_slider_create(section, 0, kMaxAudioVolume, audio_output_volume());
     lv_obj_add_event_fn(slider, LV_EVENT_VALUE_CHANGED, [slider, value](lv_event_t *) {
         const int volume = lv_slider_get_value(slider);
         audio_output_set_volume(volume);

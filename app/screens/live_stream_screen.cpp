@@ -43,6 +43,8 @@ static constexpr UBaseType_t kAudioPriority = 5;
 static constexpr int64_t kQueueBoundUs = 600000;
 static constexpr int64_t kAudioQueueBoundUs = 600000;
 static constexpr int64_t kAudioGapWakeUs = 20000;
+static constexpr UBaseType_t kAudioPrebufferPackets = 8;
+static constexpr int64_t kAudioPrebufferWaitUs = 250000;
 
 static constexpr int32_t kBarHeight = 80;
 static constexpr int32_t kPortraitPanelHeight = 640;
@@ -136,6 +138,53 @@ void LiveStreamScreen::resetLoaderState() {
     }
     loader_waiting_ = false;
     loader_completing_ = false;
+    loader_visible_ = false;
+}
+
+void LiveStreamScreen::setLoaderVisible(bool visible) {
+    if (!loader_.root) return;
+    if (visible == loader_visible_) return;
+    loader_visible_ = visible;
+    if (visible) {
+        lv_obj_set_hidden(loader_.root, false);
+        return;
+    }
+    lv_obj_set_hidden(loader_.root, true);
+    if (!ui_) return;
+    // Hiding a full-screen overlay paints the black screen background over
+    // framebuffer 0. Flush that wipe before asking the presenter to draw the
+    // last still frame again; otherwise a story page (which has no following
+    // frame for many seconds) disappears into black.
+    lv_refr_now(ui_);
+    bsp_display_wait_draw();
+    repaintLastFrame();
+}
+
+void LiveStreamScreen::repaintLastFrame() {
+    if (!stream_active_ || !last_frame_ || !free_slots_) return;
+    int slot = -1;
+    if (xQueueReceive(free_slots_, &slot, pdMS_TO_TICKS(20)) != pdTRUE) return;
+    std::size_t len = 0;
+    {
+        std::lock_guard<std::mutex> guard(last_frame_lock_);
+        if (last_frame_generation_.load() == generation_.load()) {
+            len = last_frame_len_.load();
+            if (len > 0 && len <= kSlotBytes) {
+                std::memcpy(slots_[slot].data, last_frame_, len);
+            } else {
+                len = 0;
+            }
+        }
+    }
+    if (len == 0) {
+        slots_[slot].state.store(SlotState::Pump);
+        releaseSlot(slot);
+        return;
+    }
+    slots_[slot].state.store(SlotState::Pump);
+    if (!video_presenter_submit(slots_[slot].data, len, releaseFrame, &slots_[slot], true, 0)) {
+        releaseSlot(slot);
+    }
 }
 
 void LiveStreamScreen::closeOverlay() {
@@ -175,6 +224,7 @@ void LiveStreamScreen::buildUi() {
     });
 
     loader_ = watching_loader_create(screen, 0x000000, 0xFFFFFF, 0x9A9A9A);
+    loader_visible_ = true;
 
     message_label_ = lv_label_create(screen);
     lv_label_set_text(message_label_, "");
@@ -241,6 +291,9 @@ void LiveStreamScreen::setMode(UiMode mode) {
     lv_refr_now(ui_);
     bsp_display_wait_draw();
     video_presenter_set_ui_insets(insets());
+    // MJPEG frames are not retained by the presenter; redraw a story page
+    // (or the latest video frame) into the newly resized clip rectangle.
+    repaintLastFrame();
 
     if (mode == UiMode::Bars) {
         lv_obj_set_hidden(top_bar_, false);
@@ -416,6 +469,9 @@ bool LiveStreamScreen::startStream(std::string *error) {
     height_.store(0);
     fps_.store(0);
     last_pts_us_.store(0);
+    last_frame_len_.store(0);
+    last_frame_generation_.store(0);
+    last_frame_copy_us_ = 0;
     ended_at_us_ = 0;
     clock_.reset();
     {
@@ -427,10 +483,13 @@ bool LiveStreamScreen::startStream(std::string *error) {
     if (!arena.data || arena.size < kSlots * kSlotBytes) {
         *error = "no memory for live video frames";
     } else {
+        last_frame_ = static_cast<uint8_t *>(
+            heap_caps_malloc(kSlotBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
         audio_buffer_ = static_cast<uint8_t *>(
             heap_caps_malloc(kAudioSlots * kAudioSlotBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-        if (!audio_buffer_) {
-            *error = "no memory for live audio frames";
+        if (!last_frame_ || !audio_buffer_) {
+            *error = last_frame_ ? "no memory for live audio frames"
+                                 : "no memory for live still frame";
         } else {
             for (std::size_t i = 0; i < kSlots; i++) {
                 slots_[i].owner = this;
@@ -590,6 +649,12 @@ void LiveStreamScreen::stopStream() {
         heap_caps_free(audio_buffer_);
         audio_buffer_ = nullptr;
     }
+    if (last_frame_) {
+        heap_caps_free(last_frame_);
+        last_frame_ = nullptr;
+    }
+    last_frame_len_.store(0);
+    last_frame_generation_.store(0);
     stream_active_ = false;
     state_.store(StreamState::Offline);
 }
@@ -639,6 +704,11 @@ void LiveStreamScreen::beginGeneration(StreamState state) {
     width_.store(0);
     height_.store(0);
     fps_.store(0);
+    if (state == StreamState::Connecting) {
+        last_frame_len_.store(0);
+        last_frame_generation_.store(0);
+        last_frame_copy_us_ = 0;
+    }
     if (state != StreamState::Ended) last_pts_us_.store(0);
     const uint32_t generation = generation_.fetch_add(1) + 1;
     state_.store(state);
@@ -843,6 +913,16 @@ bool LiveStreamScreen::receiveVideo(const live_stream::PacketHeader &header) {
         releaseSlot(slot);
         return false;
     }
+    if (last_frame_) {
+        const int64_t now_us = esp_timer_get_time();
+        if (last_frame_len_.load() == 0 || now_us - last_frame_copy_us_ >= 250000) {
+            std::lock_guard<std::mutex> guard(last_frame_lock_);
+            std::memcpy(last_frame_, slots_[slot].data, header.payload_bytes);
+            last_frame_len_.store(header.payload_bytes);
+            last_frame_generation_.store(generation_.load());
+            last_frame_copy_us_ = now_us;
+        }
+    }
 
     VideoPacket packet = { slot, header.payload_bytes, due_us, generation_.load() };
     slots_[slot].state.store(SlotState::Queued);
@@ -928,7 +1008,23 @@ void LiveStreamScreen::audioLoop() {
     int64_t stats_write_us = 0;
     int64_t stats_max_write_us = 0;
     uint32_t stats_packets = 0;
+    int64_t prebuffer_since_us = 0;
     while (!stream_quit_.load()) {
+        if (!opened && !output_failed && audio_ready_) {
+            const UBaseType_t queued = uxQueueMessagesWaiting(audio_ready_);
+            const int64_t now = esp_timer_get_time();
+            if (queued == 0) {
+                prebuffer_since_us = 0;
+            } else if (queued < kAudioPrebufferPackets) {
+                if (!prebuffer_since_us) prebuffer_since_us = now;
+                if (now - prebuffer_since_us < kAudioPrebufferWaitUs) {
+                    vTaskDelay(pdMS_TO_TICKS(5));
+                    continue;
+                }
+            } else {
+                prebuffer_since_us = 0;
+            }
+        }
         AudioPacket packet;
         if (xQueueReceive(audio_ready_, &packet, pdMS_TO_TICKS(kPumpWaitMs)) != pdTRUE) continue;
         Slot &slot = audio_slots_[packet.slot];
@@ -1159,7 +1255,7 @@ void LiveStreamScreen::refresh() {
                 watching_loader_set_active(loader_, true);
             }
         }
-        if (loader_.root) lv_obj_set_hidden(loader_.root, false);
+        setLoaderVisible(true);
     } else if (loader_completing_) {
         if (!(online && presenter_error.empty() && stream_state == StreamState::Playing)) {
             if (loader_hide_timer_) {
@@ -1167,7 +1263,7 @@ void LiveStreamScreen::refresh() {
                 loader_hide_timer_ = nullptr;
             }
             loader_completing_ = false;
-            if (loader_.root) lv_obj_set_hidden(loader_.root, true);
+            setLoaderVisible(false);
             watching_loader_set_active(loader_, false);
         }
     } else if (loader_waiting_ && online && presenter_error.empty() &&
@@ -1175,7 +1271,7 @@ void LiveStreamScreen::refresh() {
         loader_waiting_ = false;
         loader_completing_ = true;
         if (loader_.root) {
-            lv_obj_set_hidden(loader_.root, false);
+            setLoaderVisible(true);
             watching_loader_complete(loader_);
         }
         if (loader_hide_timer_) lv_timer_delete(loader_hide_timer_);
@@ -1183,12 +1279,12 @@ void LiveStreamScreen::refresh() {
             auto *self = static_cast<LiveStreamScreen *>(lv_timer_get_user_data(timer));
             self->loader_hide_timer_ = nullptr;
             self->loader_completing_ = false;
-            if (self->loader_.root) lv_obj_set_hidden(self->loader_.root, true);
+            self->setLoaderVisible(false);
             lv_timer_delete(timer);
         }, 300, this);
     } else {
         loader_waiting_ = false;
-        if (loader_.root) lv_obj_set_hidden(loader_.root, true);
+        setLoaderVisible(false);
         watching_loader_set_active(loader_, false);
     }
     if (message_label_) {

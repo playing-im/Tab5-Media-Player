@@ -471,7 +471,7 @@ void AudioPlayerScreen::buildVolumeRow(lv_obj_t *controls) {
     const PlayerRow row = player_row_build(controls);
     lv_obj_t *mute = media_icon_button(row.left, kPlayerIconButton, &icon_36, TABLER_VOLUME,
                                        foreground, &volume_label_);
-    volume_slider_ = media_slider(row.middle, 100, foreground, lv_color_hex(kPlayerTrackColor));
+    volume_slider_ = media_slider(row.middle, kMaxAudioVolume, foreground, lv_color_hex(kPlayerTrackColor));
     lv_obj_set_flex_grow(volume_slider_, 1);
     media_volume_bind(mute, volume_label_, volume_slider_);
 }

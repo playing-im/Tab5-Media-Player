@@ -65,7 +65,7 @@ PlayerVolumeRows player_volume_rows_build(lv_obj_t *section) {
     auto value = lv_setting_value_create(row, &kPanelColors);
     set_volume_text(value, audio_output_volume());
 
-    auto volume = lv_setting_slider_create(section, 0, 100, audio_output_volume(), &kPanelColors);
+    auto volume = lv_setting_slider_create(section, 0, kMaxAudioVolume, audio_output_volume(), &kPanelColors);
     lv_obj_add_event_fn(volume, LV_EVENT_VALUE_CHANGED, [volume, value](lv_event_t *) {
         const int percent = lv_slider_get_value(volume);
         audio_output_set_mute(false);
