@@ -140,10 +140,13 @@ mode remains available. A resolution or connection failure is sent back as a
 `T5M1` SessionError whose text the device shows on screen; the device never
 sees provider URLs or filesystem paths.
 
-Player bars show elapsed media PTS, measured presentation fps, and three drop
-counters: network video, network audio, and presenter-late frames. PCM uses
-20 ms packets; the stream clock adds a 400 ms start delay and 600 ms queue
-bounds to absorb proxy jitter. A normal stream end shows "Playback finished"
+Player bars show elapsed media PTS, measured presentation fps (1-second
+window), and three drop counters: network video, network audio, and
+presenter-late frames. PCM uses 20 ms packets; the stream clock adds a 400 ms
+start delay and 600 ms queue bounds to absorb proxy jitter. Video keeps eight
+512 KiB PSRAM slots (same 4 MB arena) to absorb startup decode jitter, and the
+audio task is pinned to core 1 above LVGL so the core-0 video presenter cannot
+starve it during MJPEG decode. A normal stream end shows "Playback finished"
 before returning to the shelf automatically. The upstream Media Player
 settings screens remain in the tree for maintenance but are no longer the
 startup surface.

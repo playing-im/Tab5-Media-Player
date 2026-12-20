@@ -465,9 +465,11 @@ bool LiveStreamScreen::startStream(std::string *error) {
 #endif
                     pump_started_ = pump == pdPASS;
 #ifdef ESP_PLATFORM
+                    // Keep audio on the UI core (LVGL runs at priority 4 there);
+                    // the video presenter/decoder own core 0 at higher priority.
                     const BaseType_t audio = xTaskCreatePinnedToCoreWithCaps(
                         audioMain, "live_audio", kAudioStackBytes, this, kAudioPriority, nullptr,
-                        tskNO_AFFINITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                        1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #else
                     const BaseType_t audio = xTaskCreate(
                         audioMain, "live_audio", kAudioStackBytes, this, kAudioPriority, nullptr);
@@ -805,7 +807,7 @@ bool LiveStreamScreen::receiveVideo(const live_stream::PacketHeader &header) {
         !MjpegRenderer::fits(header.width, header.height)) {
         if (!discardPayload(header.payload_bytes)) return false;
         video_dropped_.fetch_add(1);
-        setError(header.payload_bytes > kSlotBytes ? "MJPEG frame exceeds the 1 MiB slot size"
+        setError(header.payload_bytes > kSlotBytes ? "MJPEG frame exceeds the 512 KiB slot size"
                                                    : "Unsupported MJPEG dimensions");
         return true;
     }

@@ -31,8 +31,8 @@ private:
     enum class StreamState : uint8_t { Offline, Listening, Connecting, Playing, Ended, Error };
     enum class SlotState : uint8_t { Free, Receiving, Queued, Pump, Presented };
 
-    static constexpr std::size_t kSlots = 4;
-    static constexpr std::size_t kSlotBytes = 1024 * 1024;
+    static constexpr std::size_t kSlots = 8;
+    static constexpr std::size_t kSlotBytes = 512 * 1024;
     static constexpr std::size_t kAudioSlots = 64;
     static constexpr std::size_t kAudioSlotBytes =
         (live_stream::kPcmSampleRate / 1000) * 20 * live_stream::kPcmChannels *

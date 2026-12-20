@@ -31,7 +31,6 @@ static const char *TAG = "video_presenter";
 static constexpr uint32_t kMaxScaleN = 255 * kScaleDenominator + kScaleDenominator - 1;
 static constexpr int kMaxFrameBuffers = 3;
 static constexpr uint32_t kWakePeriodMs = 100;
-static constexpr float kFpsSmoothing = 0.25f;
 static constexpr uint32_t kSubmitTimeoutMs = 2000;
 static constexpr uint32_t kStopTimeoutMs = 2000;
 static constexpr uint32_t kStackBytes = 6144;
@@ -104,6 +103,8 @@ static bsp_size_t s_source;
 static std::string s_error;
 static float s_fps;
 static int64_t s_last_us;
+static int64_t s_fps_window_start_us;
+static uint32_t s_fps_window_frames;
 static std::atomic<uint32_t> s_late_dropped{0};
 
 static bool swaps_axes(bsp_rotation_t rotation) {
@@ -264,14 +265,15 @@ static void present(int index) {
 
 static void note_presented() {
     const int64_t now = esp_timer_get_time();
-    if (s_last_us) {
-        const float seconds = (float)(now - s_last_us) / 1000000.0f;
-        if (seconds > 0.0f) {
-            const float instant = 1.0f / seconds;
-            xSemaphoreTake(s_lock, portMAX_DELAY);
-            s_fps = s_fps > 0.0f ? s_fps + (instant - s_fps) * kFpsSmoothing : instant;
-            xSemaphoreGive(s_lock);
-        }
+    if (!s_fps_window_start_us) s_fps_window_start_us = now;
+    s_fps_window_frames++;
+    const int64_t elapsed = now - s_fps_window_start_us;
+    if (elapsed >= 1000000) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        s_fps = (float)s_fps_window_frames * 1000000.0f / (float)elapsed;
+        xSemaphoreGive(s_lock);
+        s_fps_window_start_us = now;
+        s_fps_window_frames = 0;
     }
     s_last_us = now;
 }
@@ -586,6 +588,8 @@ bool video_presenter_begin(const SharedSram &sram, bsp_rotation_t rotation) {
     s_repaint.store(true);
     s_fps = 0.0f;
     s_last_us = 0;
+    s_fps_window_start_us = 0;
+    s_fps_window_frames = 0;
     s_late_dropped.store(0);
     s_draw_us = 0.0f;
     s_have_next = false;
