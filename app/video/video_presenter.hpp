@@ -43,4 +43,5 @@ void video_presenter_set_source_rotation(bsp_rotation_t rotation);
 void video_presenter_set_stretch(bool stretch);
 
 float video_presenter_fps();
+uint32_t video_presenter_late_dropped();
 std::string video_presenter_error();

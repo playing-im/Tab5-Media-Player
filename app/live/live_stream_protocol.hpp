@@ -11,7 +11,7 @@ namespace live_stream {
 inline constexpr uint16_t kPort = 5088;
 inline constexpr std::size_t kHeaderBytes = 36;
 inline constexpr std::size_t kMaxPayloadBytes = 4 * 1024 * 1024;
-inline constexpr int64_t kInitialDelayUs = 100000;
+inline constexpr int64_t kInitialDelayUs = 400000;
 
 /* Reserved for the PCM phase; video-only receivers discard these packets. */
 inline constexpr uint32_t kPcmSampleRate = 48000;

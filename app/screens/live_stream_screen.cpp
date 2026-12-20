@@ -39,8 +39,8 @@ static constexpr uint32_t kAudioStackBytes = 4096;
 static constexpr UBaseType_t kRxPriority = 4;
 static constexpr UBaseType_t kPumpPriority = 3;
 static constexpr UBaseType_t kAudioPriority = 5;
-static constexpr int64_t kQueueBoundUs = 250000;
-static constexpr int64_t kAudioQueueBoundUs = 300000;
+static constexpr int64_t kQueueBoundUs = 600000;
+static constexpr int64_t kAudioQueueBoundUs = 600000;
 static constexpr int64_t kAudioGapWakeUs = 20000;
 
 static constexpr int32_t kBarHeight = 80;
@@ -160,6 +160,9 @@ void LiveStreamScreen::buildUi() {
     message_label_ = lv_label_create(screen);
     lv_obj_set_width(message_label_, lv_pct(80));
     lv_obj_set_style_text_align(message_label_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_bg_opa(message_label_, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(message_label_, 0, 0);
+    lv_obj_set_style_pad_all(message_label_, 0, 0);
     lv_obj_align(message_label_, LV_ALIGN_CENTER, 0, 0);
 
     top_bar_ = create_bar(screen, lv_pct(100), kBarHeight, LV_ALIGN_TOP_MID);
@@ -898,6 +901,10 @@ bool LiveStreamScreen::receiveAudio(const live_stream::PacketHeader &header) {
 void LiveStreamScreen::audioLoop() {
     bool opened = false;
     bool output_failed = false;
+    int64_t stats_start_us = esp_timer_get_time();
+    int64_t stats_write_us = 0;
+    int64_t stats_max_write_us = 0;
+    uint32_t stats_packets = 0;
     while (!stream_quit_.load()) {
         AudioPacket packet;
         if (xQueueReceive(audio_ready_, &packet, pdMS_TO_TICKS(kPumpWaitMs)) != pdTRUE) continue;
@@ -934,7 +941,27 @@ void LiveStreamScreen::audioLoop() {
         }
 
         slot.state.store(SlotState::Presented);
+        const int64_t write_start_us = esp_timer_get_time();
         const esp_err_t err = audio_output_write(slot.data, packet.len);
+        const int64_t write_cost_us = esp_timer_get_time() - write_start_us;
+        stats_write_us += write_cost_us;
+        if (write_cost_us > stats_max_write_us) stats_max_write_us = write_cost_us;
+        stats_packets++;
+        if (write_start_us - stats_start_us >= 5000000) {
+            size_t hw_frames = 0;
+            bsp_audio_get_queued(&hw_frames);
+            ESP_LOGI(TAG,
+                     "audio stats: %u packets %.1f/s, write avg %.2f ms max %.2f ms, queue %u, hw %u frames, drops %u",
+                     (unsigned)stats_packets,
+                     stats_packets * 1000000.0 / (write_start_us - stats_start_us),
+                     stats_packets ? stats_write_us / 1000.0 / stats_packets : 0.0,
+                     stats_max_write_us / 1000.0, (unsigned)uxQueueMessagesWaiting(audio_ready_),
+                     (unsigned)hw_frames, (unsigned)audio_dropped_.load());
+            stats_start_us = write_start_us;
+            stats_write_us = 0;
+            stats_max_write_us = 0;
+            stats_packets = 0;
+        }
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "live audio write failed: %s", esp_err_to_name(err));
             output_failed = true;
@@ -1108,8 +1135,11 @@ void LiveStreamScreen::refresh() {
         if (message != shown_message_) {
             shown_message_ = message;
             lv_label_set_text(message_label_, message.c_str());
+            lv_obj_invalidate(message_label_);
         }
-        lv_obj_set_hidden(message_label_, playing);
+        // Keep the label visible even with empty text: hiding it left the old
+        // black message rectangle on the overlay over the playing video.
+        lv_obj_set_hidden(message_label_, false);
     }
 
     char detail[128];
@@ -1119,16 +1149,25 @@ void LiveStreamScreen::refresh() {
         std::snprintf(detail, sizeof(detail), "Finished %s / vdrop %u adrop %u", elapsed,
                       (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load());
     } else if (playing && width_.load()) {
+        const float actual_fps = video_presenter_fps();
         const uint32_t fps = fps_.load();
-        if (fps) {
-            std::snprintf(detail, sizeof(detail), "%s / %ux%u / %u fps / vdrop %u adrop %u",
-                          elapsed, (unsigned)width_.load(), (unsigned)height_.load(),
-                          (unsigned)fps, (unsigned)video_dropped_.load(),
-                          (unsigned)audio_dropped_.load());
+        if (actual_fps > 0.05f) {
+            std::snprintf(detail, sizeof(detail),
+                          "%s / %ux%u / %.1f fps / vdrop %u adrop %u pdrop %u", elapsed,
+                          (unsigned)width_.load(), (unsigned)height_.load(), actual_fps,
+                          (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load(),
+                          (unsigned)video_presenter_late_dropped());
+        } else if (fps) {
+            std::snprintf(detail, sizeof(detail),
+                          "%s / %ux%u / %u fps / vdrop %u adrop %u pdrop %u", elapsed,
+                          (unsigned)width_.load(), (unsigned)height_.load(), (unsigned)fps,
+                          (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load(),
+                          (unsigned)video_presenter_late_dropped());
         } else {
-            std::snprintf(detail, sizeof(detail), "%s / %ux%u / vdrop %u adrop %u", elapsed,
-                          (unsigned)width_.load(), (unsigned)height_.load(),
-                          (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load());
+            std::snprintf(detail, sizeof(detail), "%s / %ux%u / vdrop %u adrop %u pdrop %u",
+                          elapsed, (unsigned)width_.load(), (unsigned)height_.load(),
+                          (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load(),
+                          (unsigned)video_presenter_late_dropped());
         }
     } else if (playing) {
         std::snprintf(detail, sizeof(detail), "%s / vdrop %u adrop %u", elapsed,

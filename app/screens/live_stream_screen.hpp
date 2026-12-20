@@ -35,7 +35,7 @@ private:
     static constexpr std::size_t kSlotBytes = 1024 * 1024;
     static constexpr std::size_t kAudioSlots = 64;
     static constexpr std::size_t kAudioSlotBytes =
-        (live_stream::kPcmSampleRate / 1000) * 5 * live_stream::kPcmChannels *
+        (live_stream::kPcmSampleRate / 1000) * 20 * live_stream::kPcmChannels *
         (live_stream::kPcmBits / 8);
 
     struct Slot {

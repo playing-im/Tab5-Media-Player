@@ -104,6 +104,7 @@ static bsp_size_t s_source;
 static std::string s_error;
 static float s_fps;
 static int64_t s_last_us;
+static std::atomic<uint32_t> s_late_dropped{0};
 
 static bool swaps_axes(bsp_rotation_t rotation) {
     return rotation == BSP_ROTATION_90 || rotation == BSP_ROTATION_270;
@@ -401,6 +402,7 @@ static bool take_due(Ready *out) {
     while (xQueuePeek(s_ready, &newer, 0) == pdTRUE &&
            (!newer.due_us || newer.due_us - kLateDropUs <= now)) {
         xQueueReceive(s_ready, &newer, 0);
+        s_late_dropped.fetch_add(1);
         drop_next();
         s_next = newer;
         s_have_next = true;
@@ -584,6 +586,7 @@ bool video_presenter_begin(const SharedSram &sram, bsp_rotation_t rotation) {
     s_repaint.store(true);
     s_fps = 0.0f;
     s_last_us = 0;
+    s_late_dropped.store(0);
     s_draw_us = 0.0f;
     s_have_next = false;
     s_pipelined.store(false);
@@ -764,6 +767,10 @@ float video_presenter_fps() {
     const float fps = s_fps;
     xSemaphoreGive(s_lock);
     return fps;
+}
+
+uint32_t video_presenter_late_dropped() {
+    return s_late_dropped.load();
 }
 
 std::string video_presenter_error() {

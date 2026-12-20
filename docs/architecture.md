@@ -130,16 +130,23 @@ button returning to the shelf.
 
 Selecting anywhere on a row POSTs its opaque id and the device's Wi-Fi IP to
 `/play`, then pushes `LiveStreamScreen` to receive the host's stream. The
-station answers 202 immediately and resolves in a worker: stories become an
-ordered page concat plus poster, videos resolve through yt-dlp with
+station answers 202 immediately and resolves in a worker: stories skip the
+spoken-intro `v00` and start at `p01 + v01`, then send each following page
+image at the next narration page's PTS. Videos resolve through yt-dlp with
 `--remote-components ejs:github` and optional browser cookies, and ffmpeg gets
-`-http_proxy` from the host environment for remote URLs. A resolution or
-connection failure is sent back as a `T5M1` SessionError whose text the device
-shows on screen; the device never sees provider URLs or filesystem paths.
-Player bars show elapsed media PTS with drop counters, and a normal stream end
-shows "Playback finished" before returning to the shelf automatically. The
-upstream Media Player settings screens remain in the tree for maintenance but
-are no longer the startup surface.
+`-http_proxy` from the host environment for remote URLs. Videos default to
+960x540 at source fps because the current proxy cannot sustain 720p30; a 720p
+mode remains available. A resolution or connection failure is sent back as a
+`T5M1` SessionError whose text the device shows on screen; the device never
+sees provider URLs or filesystem paths.
+
+Player bars show elapsed media PTS, measured presentation fps, and three drop
+counters: network video, network audio, and presenter-late frames. PCM uses
+20 ms packets; the stream clock adds a 400 ms start delay and 600 ms queue
+bounds to absorb proxy jitter. A normal stream end shows "Playback finished"
+before returning to the shelf automatically. The upstream Media Player
+settings screens remain in the tree for maintenance but are no longer the
+startup surface.
 
 The font chain uses the combined NotoSansCJK subset (see
 [`fonts.md`](fonts.md)) so Traditional/Simplified Chinese Hygge titles and
