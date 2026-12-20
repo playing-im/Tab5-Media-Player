@@ -806,7 +806,7 @@ void HyggeShelfScreen::rebuild_list() {
         lv_obj_set_height(col, LV_PCT(100));
         lv_obj_set_flex_grow(col, 1);
         lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+        lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                               LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_row(col, 8, 0);
         const int col_start = start + (column == 0 ? 0 : left_count);
