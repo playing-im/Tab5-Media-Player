@@ -22,6 +22,7 @@ struct VideoInsets;
 
 class LiveStreamScreen : public NavigationScreen {
 public:
+    explicit LiveStreamScreen(std::string title = {});
     ~LiveStreamScreen() override;
     void build() override;
     void onEnter() override;
@@ -155,6 +156,7 @@ private:
     bool loader_waiting_ = false;
     bool loader_completing_ = false;
     lv_timer_t *timer_ = nullptr;
+    std::string media_title_;
     std::string shown_title_;
     std::string shown_message_;
     std::string shown_detail_;

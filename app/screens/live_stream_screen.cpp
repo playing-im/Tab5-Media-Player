@@ -28,6 +28,7 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <utility>
 
 static const char *TAG = "live_stream";
 
@@ -84,6 +85,9 @@ static lv_obj_t *create_bar(lv_obj_t *parent, int32_t width, int32_t height, lv_
     lv_obj_set_scrollable(bar, false);
     return bar;
 }
+
+LiveStreamScreen::LiveStreamScreen(std::string title)
+    : media_title_(std::move(title)) {}
 
 void LiveStreamScreen::build() {
     lv_obj_set_style_bg_color(root_, lv_color_black(), 0);
@@ -198,7 +202,8 @@ void LiveStreamScreen::buildUi() {
 }
 
 void LiveStreamScreen::buildTopBar(lv_obj_t *parent) {
-    title_label_ = media_top_bar_build(parent, kTitle, [this] { this->back(); }, nullptr).title;
+    const char *title = media_title_.empty() ? kTitle : media_title_.c_str();
+    title_label_ = media_top_bar_build(parent, title, [this] { this->back(); }, nullptr).title;
     media_top_bar_fit_title(parent, title_label_);
 }
 
@@ -1118,7 +1123,7 @@ void LiveStreamScreen::refresh() {
     const bool show_loader =
         online && presenter_error.empty() &&
         (stream_state == StreamState::Listening || stream_state == StreamState::Connecting);
-    std::string title = kTitle;
+    const std::string title = media_title_.empty() ? kTitle : media_title_;
     std::string message;
     if (!online) {
         message = status.state == wifi::State::Off ? "Wi-Fi is off" : "Not connected to Wi-Fi";
@@ -1132,22 +1137,13 @@ void LiveStreamScreen::refresh() {
         message = presenter_error;
     }
 
-    if (playing && width_.load()) {
-        title = std::to_string(width_.load()) + "x" + std::to_string(height_.load());
-    } else if (!stream_error.empty()) {
-        title = stream_error;
-    } else if (!presenter_error.empty()) {
-        title = presenter_error;
-    }
-
     if (!playing && mode_ == UiMode::Hidden) setMode(UiMode::Bars);
     if (!ui_) return;
 
     if (title != shown_title_ && title_label_) {
         shown_title_ = title;
         lv_label_set_text(title_label_, title.c_str());
-        lv_obj_set_style_text_color(title_label_, message.empty() ? lv_color_white()
-                                                                  : lv_color_hex(kMessageColor), 0);
+        lv_obj_set_style_text_color(title_label_, lv_color_white(), 0);
         media_top_bar_fit_title(top_bar_, title_label_);
     }
     if (show_loader) {
@@ -1210,35 +1206,24 @@ void LiveStreamScreen::refresh() {
     char elapsed[16] = "0:00";
     media_format_time(elapsed, sizeof(elapsed), last_pts_us_.load() / 1000000);
     if (stream_state == StreamState::Ended) {
-        std::snprintf(detail, sizeof(detail), "Finished %s / vdrop %u adrop %u", elapsed,
-                      (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load());
+        std::snprintf(detail, sizeof(detail), "Finished %s", elapsed);
     } else if (playing && width_.load()) {
         const float actual_fps = video_presenter_fps();
         const uint32_t fps = fps_.load();
         if (actual_fps > 0.05f) {
-            std::snprintf(detail, sizeof(detail),
-                          "%s / %ux%u / %.1f fps / vdrop %u adrop %u pdrop %u", elapsed,
-                          (unsigned)width_.load(), (unsigned)height_.load(), actual_fps,
-                          (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load(),
-                          (unsigned)video_presenter_late_dropped());
+            std::snprintf(detail, sizeof(detail), "%s / %ux%u / %.1f fps", elapsed,
+                          (unsigned)width_.load(), (unsigned)height_.load(), actual_fps);
         } else if (fps) {
-            std::snprintf(detail, sizeof(detail),
-                          "%s / %ux%u / %u fps / vdrop %u adrop %u pdrop %u", elapsed,
-                          (unsigned)width_.load(), (unsigned)height_.load(), (unsigned)fps,
-                          (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load(),
-                          (unsigned)video_presenter_late_dropped());
+            std::snprintf(detail, sizeof(detail), "%s / %ux%u / %u fps", elapsed,
+                          (unsigned)width_.load(), (unsigned)height_.load(), (unsigned)fps);
         } else {
-            std::snprintf(detail, sizeof(detail), "%s / %ux%u / vdrop %u adrop %u pdrop %u",
-                          elapsed, (unsigned)width_.load(), (unsigned)height_.load(),
-                          (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load(),
-                          (unsigned)video_presenter_late_dropped());
+            std::snprintf(detail, sizeof(detail), "%s / %ux%u", elapsed,
+                          (unsigned)width_.load(), (unsigned)height_.load());
         }
     } else if (playing) {
-        std::snprintf(detail, sizeof(detail), "%s / vdrop %u adrop %u", elapsed,
-                      (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load());
+        std::snprintf(detail, sizeof(detail), "%s", elapsed);
     } else {
-        std::snprintf(detail, sizeof(detail), "TCP :5088 / vdrop %u adrop %u",
-                      (unsigned)video_dropped_.load(), (unsigned)audio_dropped_.load());
+        std::snprintf(detail, sizeof(detail), "TCP :5088");
     }
     if (detail_label_ && detail != shown_detail_) {
         shown_detail_ = detail;

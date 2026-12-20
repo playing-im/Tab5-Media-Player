@@ -818,5 +818,5 @@ void HyggeShelfScreen::play(const Item &item) {
         return;
     }
     status_.clear();
-    screen_manager.push(std::make_shared<LiveStreamScreen>());
+    screen_manager.push(std::make_shared<LiveStreamScreen>(item.title));
 }
