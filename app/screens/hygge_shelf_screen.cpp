@@ -900,14 +900,19 @@ void HyggeShelfScreen::rebuild_list() {
                     lv_obj_set_flex_flow(badge, LV_FLEX_FLOW_ROW);
                     lv_obj_set_flex_align(badge, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                                           LV_FLEX_ALIGN_CENTER);
+                    const bool series_like =
+                        item.kind == "series" || item.kind == "season";
                     lv_obj_t *play_icon = lv_label_create(badge);
-                    lv_label_set_text(play_icon, TABLER_PLAYLIST);
+                    lv_label_set_text(play_icon,
+                                      series_like ? TABLER_DEVICE_TV : TABLER_PLAYLIST);
                     lv_obj_set_style_text_font(play_icon, &icon_28, 0);
                     lv_obj_set_style_text_color(play_icon, lv_color_hex(p.accent_text), 0);
-                    lv_obj_t *count = lv_label_create(badge);
-                    lv_label_set_text(count, std::to_string(item.item_count).c_str());
-                    lv_obj_set_style_text_font(count, body_font(), 0);
-                    lv_obj_set_style_text_color(count, lv_color_hex(p.accent_text), 0);
+                    if (!series_like) {
+                        lv_obj_t *count = lv_label_create(badge);
+                        lv_label_set_text(count, std::to_string(item.item_count).c_str());
+                        lv_obj_set_style_text_font(count, body_font(), 0);
+                        lv_obj_set_style_text_color(count, lv_color_hex(p.accent_text), 0);
+                    }
                 }
             }
             lv_obj_t *text_col = plain_container(row);

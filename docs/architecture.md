@@ -151,7 +151,9 @@ Stories use a five-column page of vertical cards with 220x330 posters
 (`cover-vertical.jpg` when present) and 5 stories per page. Posters are
 fetched from `/poster?id=&w=&h=`. Empty poster failures simply leave the
 text row/card. Collection rows (`kind: "playlist"`, `"series"`, `"season"`)
-carry an amber playlist badge with `item_count` on the thumbnail; series
+carry an amber badge on the thumbnail: playlists show the playlist icon with
+`item_count`, while series and seasons show the TV icon alone (their season /
+episode numbers are in the subtitle). Series
 cards show `N seasons · M episodes`, season cards show episode counts, and
 episode rows show their `SxxExx` code. Opening an episode passes
 `<series> · <SxxExx> · <episode name>` as the player top-bar title. Tapping a collection pushes a frame on
