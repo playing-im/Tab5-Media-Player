@@ -949,8 +949,29 @@ void HyggeShelfScreen::open_persona_menu() {
     lv_obj_t *pop = lv_popover_open(avatar_);
     lv_obj_set_style_bg_color(pop, lv_color_hex(p.card), 0);
     lv_obj_set_style_bg_opa(pop, LV_OPA_COVER, 0);
-    auto heading = lv_popover_heading_create(pop, member_ == "benben" ? "Benben" : "Hygge");
-    lv_obj_set_style_text_color(heading, lv_color_hex(p.muted), 0);
+    lv_obj_t *header = lv_obj_create(pop);
+    lv_obj_remove_style_all(header);
+    lv_obj_set_size(header, LV_PCT(100), 72);
+    lv_obj_set_style_pad_hor(header, 24, 0);
+    lv_obj_set_style_pad_column(header, 16, 0);
+    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_scrollable(header, false);
+    lv_obj_set_clickable(header, false);
+    const bool benben_member = member_ == "benben";
+    const void *avatar_src = benben_member
+                                 ? (dark_ ? &benben_avatar_dark : &benben_avatar_light)
+                                 : (dark_ ? &haji_avatar_dark : &haji_avatar_light);
+    lv_obj_t *avatar_icon = lv_image_create(header);
+    lv_image_set_src(avatar_icon, avatar_src);
+    lv_obj_set_clickable(avatar_icon, false);
+    lv_obj_t *heading = lv_label_create(header);
+    lv_obj_set_clickable(heading, false);
+    lv_label_set_text(heading, benben_member ? "Benben" : "Hygge");
+    lv_obj_set_style_text_font(heading, body_font(), 0);
+    lv_obj_set_style_text_color(heading, lv_color_hex(p.text), 0);
+    lv_popover_separator_create(pop);
     auto style_row = [&p](lv_obj_t *row) {
         for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
             lv_obj_set_style_text_color(lv_obj_get_child(row, i), lv_color_hex(p.text), 0);
@@ -984,12 +1005,26 @@ void HyggeShelfScreen::open_persona_menu() {
     });
     style_row(row);
 
-    lv_popover_separator_create(pop);
     row = lv_popover_row_create(pop, TABLER_X, &icon_36, "Exit",
                                 [weak](lv_event_t *) {
         if (auto self = weak.lock()) self->open_avatar_chooser();
     });
     style_row(row);
+
+    // Open upward over the avatar button rather than hanging below it.
+    lv_obj_update_layout(pop);
+    lv_obj_t *scrim = lv_obj_get_parent(pop);
+    lv_area_t target, frame;
+    lv_obj_get_coords(avatar_, &target);
+    lv_obj_get_coords(scrim, &frame);
+    const int32_t width = lv_obj_get_width(pop);
+    int32_t x = target.x2 + 1 - width - frame.x1;
+    int32_t y = target.y1 - frame.y1;
+    const int32_t max_x = lv_area_get_width(&frame) - 16 - width;
+    if (x < 16) x = 16;
+    if (x > max_x) x = max_x;
+    if (y < 16) y = 16;
+    lv_obj_set_pos(pop, x, y);
 }
 
 void HyggeShelfScreen::open_clock() {

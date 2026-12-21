@@ -740,12 +740,13 @@ Home in one script.
 
 The shelf toolbar keeps only the three media tabs on the left and one 56×56
 square avatar button on the right (same height and top/bottom alignment as the
-tabs). Tapping the avatar opens the persona popover; Clock (Benben) or Quote
-(Hygge) is persona-specific, Theme toggles the persisted Light/Dark shelf
-setting and shows only a sun/moon icon, Settings reuses the embedded
-`HomeScreen`, and Exit opens the full-screen avatar chooser. The chosen member
-and theme persist in NVS (`settings_shelf_benben`, `settings_shelf_dark`);
-member identity also drives the shelf accent (Benben sky blue, Hygge amber).
+tabs). Tapping the avatar opens the persona popover over the avatar itself; its
+header is the persona's avatar image beside their name with a divider below,
+then Clock (Benben) or Quote (Hygge), Theme (sun/moon icon only), Settings
+(reuses the embedded `HomeScreen`) and Exit (avatar chooser, no divider above).
+The chosen member and theme persist in NVS (`settings_shelf_benben`,
+`settings_shelf_dark`); member identity also drives the shelf accent (Benben
+sky blue, Hygge amber).
 
 Benben's clock is its own full-screen screen: the digits use the Agdasima Bold
 resource generated from Benben's clock typeface, the host `/clock` endpoint
@@ -762,5 +763,10 @@ leaves more than half its width free, otherwise it wraps to a new line. The
 Tab5 streams the body straight into a PSRAM frame buffer (`http_get_binary`,
 no large internal-heap copy). There is no on-screen back button: swipe right
 advances a day, swipe left goes back, and swipe down exits to the shelf's
-videos tab. The station is an independent host process; only upstream quote
-data and approved assets are shared with the P4X duo station.
+videos tab. Tapping the poster toggles spoken narration: the host synthesizes
+the quote + author in Hygge's Fish voice (`/quote/voice?offset=`, cached raw
+24 kHz mono s16le PCM) and the device streams it straight into
+`audio_output_write`, showing a small speaker badge while active. Voice needs
+`FISH_AUDIO_KEY` (or `FISH_API_KEY`) in the station environment. The station is
+an independent host process; only upstream quote data and approved assets are
+shared with the P4X duo station.

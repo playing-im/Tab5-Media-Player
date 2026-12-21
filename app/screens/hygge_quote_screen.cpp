@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 #include "hygge_quote_screen.hpp"
 
+#include "audio/audio_output.hpp"
 #include "lvgl.hpp"
+#include "resources.h"
 #include "screen_manager.hpp"
 #include "settings.hpp"
 #include "station_client.hpp"
@@ -88,13 +90,19 @@ void HyggeQuoteScreen::build() {
         if (std::abs(dy) >= 100 && std::abs(dy) > std::abs(dx)) {
             if (dy > 0) {
                 swiped_ = true;
+                stop_voice();
                 screen_manager.pop();
             }
             return;
         }
         if (std::abs(dx) < 100 || std::abs(dx) <= std::abs(dy)) return;
         swiped_ = true;
+        stop_voice();
         change_day(dx > 0 ? 1 : -1);
+    });
+    lv_obj_add_event_fn(gesture_, LV_EVENT_CLICKED, [this](lv_event_t *) {
+        if (swiped_) return;
+        toggle_voice();
     });
 
     message_ = lv_label_create(root_);
@@ -107,6 +115,24 @@ void HyggeQuoteScreen::build() {
     lv_obj_set_style_radius(message_, 12, 0);
     lv_obj_center(message_);
     lv_obj_set_clickable(message_, false);
+
+    voice_badge_ = lv_obj_create(root_);
+    lv_obj_set_size(voice_badge_, 48, 48);
+    lv_obj_align(voice_badge_, LV_ALIGN_TOP_RIGHT, -20, 20);
+    lv_obj_set_style_bg_color(voice_badge_, lv_color_hex(0x1B1815), 0);
+    lv_obj_set_style_bg_opa(voice_badge_, LV_OPA_60, 0);
+    lv_obj_set_style_radius(voice_badge_, 16, 0);
+    lv_obj_set_style_border_width(voice_badge_, 0, 0);
+    lv_obj_set_style_pad_all(voice_badge_, 0, 0);
+    lv_obj_set_scrollable(voice_badge_, false);
+    lv_obj_set_clickable(voice_badge_, false);
+    lv_obj_t *voice_icon = lv_label_create(voice_badge_);
+    lv_obj_set_clickable(voice_icon, false);
+    lv_label_set_text(voice_icon, TABLER_VOLUME_2);
+    lv_obj_set_style_text_font(voice_icon, &icon_36, 0);
+    lv_obj_set_style_text_color(voice_icon, lv_color_hex(0xFBBF24), 0);
+    lv_obj_center(voice_icon);
+    lv_obj_set_hidden(voice_badge_, true);
 }
 
 void HyggeQuoteScreen::onEnter() {
@@ -117,6 +143,90 @@ void HyggeQuoteScreen::onEnter() {
 void HyggeQuoteScreen::onExit() {
     generation_.fetch_add(1);
     loading_ = false;
+    stop_voice();
+}
+
+void HyggeQuoteScreen::toggle_voice() {
+    if (voice_active_) {
+        stop_voice();
+        return;
+    }
+    voice_generation_.fetch_add(1);
+    voice_stop_.store(false);
+    voice_active_ = true;
+    if (voice_badge_) lv_obj_set_hidden(voice_badge_, false);
+    auto self = std::static_pointer_cast<HyggeQuoteScreen>(shared_from_this());
+    auto *context = new VoiceContext{ self, voice_generation_.load(), offset_ };
+#ifdef ESP_PLATFORM
+    const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
+        voice_task, "quote_voice", 16384, context, 2, nullptr, tskNO_AFFINITY,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    const BaseType_t created = xTaskCreate(voice_task, "quote_voice", 16384, context, 2, nullptr);
+#endif
+    if (created != pdPASS) {
+        delete context;
+        voice_active_ = false;
+        if (voice_badge_) lv_obj_set_hidden(voice_badge_, true);
+    }
+}
+
+void HyggeQuoteScreen::stop_voice() {
+    voice_generation_.fetch_add(1);
+    voice_stop_.store(true);
+    audio_output_close();
+    voice_active_ = false;
+    if (voice_badge_) lv_obj_set_hidden(voice_badge_, true);
+}
+
+void HyggeQuoteScreen::voice_task(void *arg) {
+    auto *context = static_cast<VoiceContext *>(arg);
+    const std::weak_ptr<HyggeQuoteScreen> weak = context->weak;
+    const uint32_t gen = context->generation;
+    const int offset = context->offset;
+    delete context;
+    const std::string path = "/quote/voice?offset=" + std::to_string(offset);
+    auto still_running = [weak, gen]() {
+        auto self = weak.lock();
+        return self && self->voice_generation_.load() == gen &&
+               !self->voice_stop_.load();
+    };
+    bool ok = false;
+    if (still_running()) {
+        const esp_err_t err = audio_output_open(24000, 16, 1, AudioContent::Music);
+        if (err == ESP_OK) {
+            if (!still_running()) {
+                audio_output_close();
+            } else {
+                ok = station::http_stream_binary(
+                    path.c_str(),
+                    [still_running](uint8_t *data, std::size_t len) {
+                        if (!still_running()) return false;
+                        return audio_output_write(data, len) == ESP_OK;
+                    },
+                    60);
+                audio_output_close();
+            }
+        }
+    }
+    lv_lock();
+    lv_async_call([weak, gen, ok] {
+        if (auto self = weak.lock(); self && self->voice_generation_.load() == gen) {
+            self->finish_voice(ok);
+        }
+    });
+    lv_unlock();
+#ifdef ESP_PLATFORM
+    vTaskDeleteWithCaps(nullptr);
+#else
+    vTaskDelete(nullptr);
+#endif
+}
+
+void HyggeQuoteScreen::finish_voice(bool ok) {
+    (void)ok;
+    voice_active_ = false;
+    if (voice_badge_) lv_obj_set_hidden(voice_badge_, true);
 }
 
 void HyggeQuoteScreen::change_day(int delta) {

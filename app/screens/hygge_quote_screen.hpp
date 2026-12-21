@@ -27,11 +27,21 @@ private:
         std::string theme;
     };
 
+    struct VoiceContext {
+        std::weak_ptr<HyggeQuoteScreen> weak;
+        uint32_t generation = 0;
+        int offset = 0;
+    };
+
     static void fetch_task(void *arg);
+    static void voice_task(void *arg);
     void fetch(int offset);
     void apply_image(std::shared_ptr<QuoteImage> image);
     void change_day(int delta);
     void set_message(const char *message);
+    void toggle_voice();
+    void stop_voice();
+    void finish_voice(bool ok);
 
     lv_obj_t *gesture_ = nullptr;
     lv_obj_t *image_ = nullptr;
@@ -40,6 +50,10 @@ private:
     std::shared_ptr<QuoteImage> image_owner_;
     std::atomic<uint32_t> generation_{ 0 };
     std::atomic<bool> loading_{ false };
+    std::atomic<uint32_t> voice_generation_{ 0 };
+    std::atomic<bool> voice_stop_{ false };
+    bool voice_active_ = false;
+    lv_obj_t *voice_badge_ = nullptr;
     int offset_ = 0;
     lv_point_t press_ = {};
     bool swiped_ = false;

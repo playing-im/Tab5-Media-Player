@@ -120,4 +120,72 @@ bool http_get_binary(const char *path, uint8_t *dest, size_t capacity,
     return ok && filled == capacity;
 }
 
+bool http_stream_binary(const char *path,
+                        const std::function<bool(uint8_t *, size_t)> &on_chunk,
+                        int timeout_seconds) {
+    if (!on_chunk) return false;
+    const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (fd < 0) return false;
+    const int timeout = timeout_seconds > 0 ? timeout_seconds : 10;
+    timeval tv = { timeout, 0 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    sockaddr_in address = {};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(kPort);
+    inet_pton(AF_INET, kHost, &address.sin_addr);
+    if (connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0) {
+        close(fd);
+        return false;
+    }
+    const std::string request = std::string("GET ") + path +
+                                " HTTP/1.0\r\nHost: " + kHost +
+                                "\r\nConnection: close\r\n\r\n";
+    std::size_t sent = 0;
+    while (sent < request.size()) {
+        const ssize_t n = send(fd, request.data() + sent, request.size() - sent, 0);
+        if (n <= 0) {
+            close(fd);
+            return false;
+        }
+        sent += static_cast<std::size_t>(n);
+    }
+    std::string headers;
+    char buffer[2048];
+    std::size_t header_end = std::string::npos;
+    while (header_end == std::string::npos && headers.size() < 16384) {
+        const ssize_t n = recv(fd, buffer, sizeof(buffer), 0);
+        if (n <= 0) {
+            close(fd);
+            return false;
+        }
+        headers.append(buffer, static_cast<std::size_t>(n));
+        header_end = headers.find("\r\n\r\n");
+    }
+    if (header_end == std::string::npos) {
+        close(fd);
+        return false;
+    }
+    const bool ok = headers.find(" 200 ") != std::string::npos;
+    const std::size_t body_start = header_end + 4;
+    bool keep_going = ok;
+    if (keep_going && headers.size() > body_start) {
+        uint8_t tail[2048];
+        const std::size_t tail_len = std::min(sizeof(tail), headers.size() - body_start);
+        std::memcpy(tail, headers.data() + body_start, tail_len);
+        keep_going = on_chunk(tail, tail_len);
+    }
+    headers.clear();
+    while (keep_going) {
+        const ssize_t n = recv(fd, buffer, sizeof(buffer), 0);
+        if (n <= 0) break;
+        if (!on_chunk(reinterpret_cast<uint8_t *>(buffer), static_cast<std::size_t>(n))) {
+            keep_going = false;
+            break;
+        }
+    }
+    close(fd);
+    return ok && keep_going;
+}
+
 }  // namespace station
