@@ -759,9 +759,10 @@ divider above).
 ### Hygge music mode
 
 The Hygge persona's **Music** row pushes `MusicScreen` (no idle takeover in
-v1). The screen is a two-pane 1280×720 surface. The light theme uses the Tailwind stone scale (stone-200 page background so
-white cards/panes stay distinct, stone-300 borders and track, stone-900/500
-text). The left 512 px pane is the
+v1). The screen is a two-pane 1280×720 surface. The light theme uses the Tailwind stone scale (stone-300 page background so
+white cards/panes stay clearly distinct, stone-400 borders and track,
+stone-900/600 text). The shelf-embedded Settings screen's top-left back label
+reads "Settings". The left 512 px pane is the
 opaque `queue` playlist (no header row): scrollable track cards (rounded number tile `01`, `02`, … + title + artist),
 the current `index` outlined in amber with its number tinted; tapping a card sends `select` with its index and
 the list scrolls the active card into view. The first card starts at y=16, the same top offset as

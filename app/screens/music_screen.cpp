@@ -35,11 +35,11 @@ struct Palette {
 };
 
 const Palette &palette() {
-    // Light theme uses the Tailwind stone scale: stone-200 page background
-    // so the white cards and left pane stay clearly distinct, stone-300
-    // borders/track, stone-900/500 text.
+    // Light theme uses the Tailwind stone scale: stone-300 page background
+    // so the white cards and left pane stay clearly distinct, stone-400
+    // borders/track, stone-900/600 text.
     static const Palette light = {
-        0xE7E5E4, 0xFFFFFF, 0x1C1917, 0x78716C, 0xF59E0B, 0xD6D3D1, 0xD6D3D1,
+        0xD6D3D1, 0xFFFFFF, 0x1C1917, 0x57534E, 0xF59E0B, 0xA8A29E, 0xA8A29E,
     };
     static const Palette dark = {
         0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, 0xF59E0B, 0x3D342B, 0x3A322A,

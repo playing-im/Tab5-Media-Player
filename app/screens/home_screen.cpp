@@ -185,7 +185,7 @@ void HomeScreen::layout() {
 void HomeScreen::build_menu() {
     auto navigation = lv_navigation_create(menu_pane_);
     if (return_to_shelf_) {
-        lv_navigation_back_create(navigation, "Hygge",
+        lv_navigation_back_create(navigation, "Settings",
                                   [](lv_event_t *) { screen_manager.pop(); });
     } else {
         lv_navigation_title_create(navigation, "Media Player");
