@@ -15,15 +15,33 @@
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
 #endif
+#include "esp_log.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
 namespace {
+constexpr const char *kTAG = "quote";
 constexpr int kWidth = 1280;
 constexpr int kHeight = 720;
 constexpr size_t kQuoteBytes = (size_t)kWidth * kHeight * 2;
+constexpr int kMaxFetchRetries = 3;
+constexpr uint32_t kFetchRetryMs = 600;
+
+void log_mem(const char *event, int offset, const char *theme) {
+#ifdef ESP_PLATFORM
+    ESP_LOGI(kTAG,
+             "%s offset=%d theme=%s int_free=%u int_largest=%u psram_free=%u psram_largest=%u",
+             event, offset, theme ? theme : "?",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+#else
+    ESP_LOGI(kTAG, "%s offset=%d theme=%s", event, offset, theme ? theme : "?");
+#endif
+}
 
 struct Palette {
     uint32_t bg, card, text, muted, accent;
@@ -148,13 +166,20 @@ void HyggeQuoteScreen::build() {
 
 void HyggeQuoteScreen::onEnter() {
     offset_ = 0;
+    fetch_retries_ = 0;
     wake_avatar_.refresh_theme(settings_shelf_dark(), settings_shelf_benben());
+    log_mem("enter", offset_, settings_shelf_dark() ? "dark" : "light");
     fetch(offset_);
 }
 
 void HyggeQuoteScreen::onExit() {
     generation_.fetch_add(1);
     loading_ = false;
+    if (retry_timer_) {
+        lv_timer_delete(retry_timer_);
+        retry_timer_ = nullptr;
+    }
+    log_mem("exit", offset_, settings_shelf_dark() ? "dark" : "light");
     stop_voice();
     wake_avatar_.destroy();
 }
@@ -298,19 +323,21 @@ void HyggeQuoteScreen::change_day(int delta) {
     const int next = std::clamp(offset_ + delta, -366, 366);
     if (next == offset_) return;
     offset_ = next;
+    fetch_retries_ = 0;
     fetch(offset_);
 }
 
 void HyggeQuoteScreen::fetch(int offset) {
+    if (retry_timer_) {
+        lv_timer_delete(retry_timer_);
+        retry_timer_ = nullptr;
+    }
     const uint32_t gen = generation_.fetch_add(1) + 1;
     loading_ = true;
+    const std::string theme = settings_shelf_dark() ? "dark" : "light";
+    log_mem("fetch start", offset, theme.c_str());
     auto self = std::static_pointer_cast<HyggeQuoteScreen>(shared_from_this());
-    auto *context = new FetchContext{
-        self,
-        gen,
-        offset,
-        settings_shelf_dark() ? "dark" : "light",
-    };
+    auto *context = new FetchContext{ self, gen, offset, theme };
 #ifdef ESP_PLATFORM
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
         fetch_task, "quote_fetch", 12288, context, 2, nullptr, tskNO_AFFINITY,
@@ -321,6 +348,41 @@ void HyggeQuoteScreen::fetch(int offset) {
     if (created != pdPASS) {
         delete context;
         loading_ = false;
+        log_mem("fetch task create failed", offset, theme.c_str());
+        // Task creation can fail transiently when the internal heap is tight.
+        // Show the prefetched copy of today's quote if we have one.
+        QuoteCacheSlot cached;
+        uint8_t *buffer = alloc_quote(kQuoteBytes);
+        if (buffer && quote_cache_load(offset, theme, buffer, kQuoteBytes, cached)) {
+            ESP_LOGW(kTAG, "fallback to cached quote offset=%d theme=%s", offset,
+                     theme.c_str());
+            auto image = std::make_shared<QuoteImage>();
+            image->data = buffer;
+            SlotLayout layout;
+            layout.x = cached.x;
+            layout.y = cached.y;
+            layout.w = cached.w;
+            layout.h = cached.h;
+            layout.valid = cached.valid;
+            apply_image(image, layout);
+            log_mem("cache fallback applied", offset, theme.c_str());
+            set_message("Offline quote");
+            return;
+        }
+        if (buffer) free_quote(buffer);
+        if (fetch_retries_ < kMaxFetchRetries) {
+            fetch_retries_++;
+            ESP_LOGW(kTAG, "schedule quote_fetch retry %d/%d in %u ms",
+                     fetch_retries_, kMaxFetchRetries, (unsigned)kFetchRetryMs);
+            retry_timer_ = lv_timer_create([](lv_timer_t *timer) {
+                auto *self = static_cast<HyggeQuoteScreen *>(lv_timer_get_user_data(timer));
+                self->retry_timer_ = nullptr;
+                self->fetch(self->offset_);
+            }, kFetchRetryMs, this);
+            lv_timer_set_repeat_count(retry_timer_, 1);
+            return;
+        }
+        ESP_LOGE(kTAG, "quote_fetch task create failed after %d retries", kMaxFetchRetries);
         set_message("Could not load quote");
     }
 }
@@ -339,8 +401,11 @@ void HyggeQuoteScreen::fetch_task(void *arg) {
     uint8_t *buffer = alloc_quote(kQuoteBytes);
     if (buffer) {
         size_t written = 0;
-        if (station::http_get_binary(path.c_str(), buffer, kQuoteBytes, &written) &&
-            written == kQuoteBytes) {
+        const bool ok = station::http_get_binary(path.c_str(), buffer, kQuoteBytes, &written) &&
+                        written == kQuoteBytes;
+        if (ok) {
+            ESP_LOGI(kTAG, "fetch ok offset=%d theme=%s bytes=%u", offset, theme.c_str(),
+                     (unsigned)written);
             image = std::make_shared<QuoteImage>();
             image->data = buffer;
             const std::string layout_path =
@@ -371,10 +436,13 @@ void HyggeQuoteScreen::fetch_task(void *arg) {
             cached.valid = layout.valid;
             quote_cache_save(offset, theme, buffer, kQuoteBytes, cached);
         } else {
+            ESP_LOGW(kTAG, "fetch failed offset=%d theme=%s bytes=%u; trying cache", offset,
+                     theme.c_str(), (unsigned)written);
             // The station is gone: fall back to the cached copy of today's
             // quote poster (prefetched while the station was reachable).
             QuoteCacheSlot cached;
             if (quote_cache_load(offset, theme, buffer, kQuoteBytes, cached)) {
+                ESP_LOGI(kTAG, "cache fallback offset=%d theme=%s", offset, theme.c_str());
                 image = std::make_shared<QuoteImage>();
                 image->data = buffer;
                 layout.x = cached.x;
@@ -383,10 +451,14 @@ void HyggeQuoteScreen::fetch_task(void *arg) {
                 layout.h = cached.h;
                 layout.valid = cached.valid;
             } else {
+                ESP_LOGW(kTAG, "no cached quote offset=%d theme=%s", offset, theme.c_str());
                 free_quote(buffer);
             }
         }
+    } else {
+        ESP_LOGE(kTAG, "no PSRAM for quote buffer offset=%d theme=%s", offset, theme.c_str());
     }
+    log_mem("fetch done", offset, theme.c_str());
     lv_lock();
     lv_async_call([weak, image, layout, gen] {
         if (auto self = weak.lock(); self && self->generation_.load() == gen) {
@@ -404,6 +476,7 @@ void HyggeQuoteScreen::fetch_task(void *arg) {
 }
 
 void HyggeQuoteScreen::apply_image(std::shared_ptr<QuoteImage> image, const SlotLayout &layout) {
+    fetch_retries_ = 0;
     dsc_ = {};
     dsc_.header.magic = LV_IMAGE_HEADER_MAGIC;
     dsc_.header.cf = LV_COLOR_FORMAT_RGB565;

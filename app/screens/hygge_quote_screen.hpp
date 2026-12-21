@@ -71,6 +71,8 @@ private:
     int32_t slot_h_ = 24;
     lv_obj_t *dash_ = nullptr;
     lv_obj_t *voice_icon_ = nullptr;
+    lv_timer_t *retry_timer_ = nullptr;
+    int fetch_retries_ = 0;
     VoiceWakeAvatar wake_avatar_;
     int offset_ = 0;
     lv_point_t press_ = {};

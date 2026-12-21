@@ -152,7 +152,17 @@ bool voice_cmd_harness(int argc, const char *const *argv, void *) {
 bool voice_actions_invoke(const char *action) {
     const ActionDef *def = find_action(action);
     if (!def) return false;
+#ifdef ESP_PLATFORM
+    ESP_LOGI(kTAG,
+             "action %s (%s) int_free=%u int_largest=%u psram_free=%u psram_largest=%u",
+             action, def->name,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+#else
     ESP_LOGI(kTAG, "action %s (%s)", action, def->name);
+#endif
     if (def->kind == ActionKind::Control) {
         post_control(def->control);
     } else {
