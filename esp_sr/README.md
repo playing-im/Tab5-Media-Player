@@ -3,7 +3,9 @@
 Tab5 runs English **MultiNet7** fixed commands after the microWakeWord
 (`hygge` "哈吉哈吉" or `benben` "本本本本", selected by the shelf member).
 `model/fst/commands_en.txt` is the custom phrase list (id, phrase, phonemes;
-`tool/multinet_g2p.py` mapping) and is the single source of truth. Phrase ids
+`tool/multinet_g2p.py` mapping) and is the single source of truth. Id 6
+("video") carries alias phrases `TV`, `WATCH` and alternate `video`
+pronunciations because MultiNet7's `VgDmb` match for "video" is unreliable. Phrase ids
 map to local actions in `app/voice/voice_command_service.cpp`; run
 `python3 esp_sr/check_commands.py` after editing either file.
 
