@@ -16,7 +16,7 @@ inline constexpr int kMinDisplayBrightness = 1;
 inline constexpr int kMaxAudioVolume = 150;
 inline constexpr int kDefaultSpeakerVolume = 100;
 inline constexpr int kDefaultHeadphoneVolume = 40;
-inline constexpr int kDefaultUsbVolume = 40;
+inline constexpr int kDefaultUsbVolume = 100;
 inline constexpr int kMinSlideshowInterval = 5;
 inline constexpr int kMaxSlideshowInterval = 3600;
 
