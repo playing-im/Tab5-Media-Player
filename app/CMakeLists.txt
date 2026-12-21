@@ -9,7 +9,7 @@ file(GLOB_RECURSE APP_SRCS ${APP_GLOB_FLAGS}
 
 set(APP_REQUIRES bsp ui_framework harness image_framework media_framework vdec_common h264_dec mpeg2_dec usb_host airplay jpeg_decode_enhanced esp_timer wifi espressif__esp-sr)
 if(ESP_PLATFORM)
-    list(APPEND APP_REQUIRES esp_mm esp_driver_jpeg esp_driver_ppa esp_driver_dma hal nvs_flash)
+    list(APPEND APP_REQUIRES esp_mm esp_driver_jpeg esp_driver_ppa esp_driver_dma hal nvs_flash espressif__esp-sr espressif__esp-tflite-micro micro_speech_features)
 endif()
 
 idf_component_register(
@@ -20,6 +20,11 @@ idf_component_register(
 file(GLOB APP_RESOURCES ${APP_GLOB_FLAGS} "${CMAKE_CURRENT_SOURCE_DIR}/resources/resources.json")
 if(APP_RESOURCES AND NOT CMAKE_SCRIPT_MODE_FILE)
     resgen_add_resources(TARGET ${COMPONENT_LIB} DEFINITION ${APP_RESOURCES} PARTITION resources)
+endif()
+
+if(ESP_PLATFORM)
+    target_add_binary_data(${COMPONENT_LIB} "${CMAKE_CURRENT_SOURCE_DIR}/voice/models/hygge.tflite" BINARY)
+    target_add_binary_data(${COMPONENT_LIB} "${CMAKE_CURRENT_SOURCE_DIR}/voice/models/benben.tflite" BINARY)
 endif()
 
 if(ESP_PLATFORM AND H264_BENCH_CLIP)

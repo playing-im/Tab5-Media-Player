@@ -2,9 +2,12 @@
 """Build the English ESP-SR MultiNet7 command model for Tab5.
 
 Downloads the Espressif `mn7_en` model files at a pinned esp-sr commit,
-replaces `multinet_model/fst/commands_en.txt` with this directory's custom
-fixed-command list, and packs `srmodels.bin` (flashed to the `model` flash
-partition). The model lives in flash; nothing is downloaded at runtime.
+replaces `multinet_model/fst/commands_en.txt` with the custom list in
+`esp_sr/model/fst/commands_en.txt`, and packs a standalone `srmodels.bin`.
+The normal IDF build already packs the same model via the esp-sr component
+(sdkconfig pins CONFIG_SR_MN_EN_MULTINET7_QUANT + external path); this script
+is for offline inspection/verification of the packed binary. The model lives
+in flash; nothing is downloaded at runtime.
 
 Usage:
   python3 build_model.py [--out srmodels.bin] [--cache-dir DIR]
@@ -71,7 +74,7 @@ def _copy_or_download(url: str, target: Path, cache_dir: Path | None) -> None:
 
 
 def build(here: Path, out: Path, cache_dir: Path | None) -> Path:
-    commands = here / "commands_en.txt"
+    commands = here / "model" / "fst" / "commands_en.txt"
     if not commands.is_file():
         raise SystemExit(f"missing commands file: {commands}")
 
@@ -123,7 +126,7 @@ def build(here: Path, out: Path, cache_dir: Path | None) -> Path:
 def main() -> None:
     here = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", default=str(here / "srmodels.bin"))
+    parser.add_argument("--out", default="/tmp/tab5-srmodels.bin")
     parser.add_argument(
         "--cache-dir",
         default=os.environ.get("ESP_SR_MODEL_CACHE") or "",

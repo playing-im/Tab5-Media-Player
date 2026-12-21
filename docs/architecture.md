@@ -903,3 +903,50 @@ and computes RMS/peak. The harness `voice` command reports
 `mic/rms/peak/blocks` for verification without making sound (`voice reset`
 clears counters). This is the capture foundation for the P4X ESP-SR command
 migration (MultiNet7 model partition + wake models are the next slice).
+
+## Voice commands, wake word and local actions
+
+The microphone path has three layers. `voice_service` captures ES7210 stereo at
+16 kHz, mixes to mono, computes RMS/peak and feeds the engine only when the
+microphone is allowed (light mode) and playback is not active. The `voice_engine`
+task consumes mono 16 kHz s16 steps (160 samples = 10 ms) and runs:
+
+1. **microWakeWord** (`voice_wake`, frontend from
+   `components/micro_speech_features`, TFLite Micro from
+   `espressif/esp-tflite-micro`): the embedded `hygge` ("哈吉哈吉", cutoff 0.25)
+   or `benben` ("本本本本", cutoff 0.60) model is selected by
+   `settings_shelf_benben()` and reloaded when the shelf member changes. Model
+   data is embedded from `app/voice/models/*.tflite` (copied from the P4X shared
+   firmware). The wake tensor arena and variable arena are in PSRAM.
+2. **ESP-SR MultiNet7 English** (`voice_command_service`, esp-sr 2.6.2):
+   `esp_srmodel_init("model")` reads the 3 MB `model` partition built by the
+   IDF build; `commands_en.txt` lives in `esp_sr/model/fst/` and is pulled in
+   through `CONFIG_ESP_SR_EXTERNAL_MODEL_PATH`. A detection opens a 6 s
+   command window (`voice_command_begin` / `feed` / `end`), re-chunked to the
+   model's 512-sample chunks.
+3. **Local actions** (`voice_actions`): matched ids map to action names
+   (`clock`, `quote`, `music`, `hifi`, `video`, `exit`, `chooser`, transport
+   verbs). UI actions are marshalled to the LVGL thread and return to the
+   shelf root (`screen_manager.top()`) before opening clock/quote/music/video
+   tab/avatar chooser; `exit` pops. Transport verbs POST to the station
+   `/music/control` from a short-lived worker task (`stop` maps to `pause`).
+
+The engine task **must** use an internal-RAM stack: `esp_srmodel_init()` maps
+the model partition via SPI flash with caches disabled, and IDF asserts the
+stack is sane in that window (a PSRAM stack crashes there). P4X also learned
+that the task must yield at least one tick (`CONFIG_FREERTOS_HZ=100` makes
+`pdMS_TO_TICKS(1)` zero ticks, which starved the main task and produced the
+white screen at boot).
+
+Verification hooks (`CONFIG_HARNESS`): `voice` reports mic/engine status;
+`voicecmd <action>` injects a local action; `voicepcm begin|add <b64>|run
+[listen]` replays 16 kHz mono s16le PCM through the same wake → command
+cascade without making any sound. `simulator/verify/voice_actions.txt` covers
+the UI action routing on the host simulator. `esp_sr/check_commands.py`
+guards the phrase-id → action table against `commands_en.txt`.
+
+Flash layout (`esp32p4/partitions.csv`): factory 4.5 MB at `0x20000`,
+resources 7 MB at `0x4a0000`, model 3 MB at `0xba0000`. The IDF build invokes
+esp-sr's `movemodel.py`, which packs the built-in `mn7_en` plus our `fst`
+commands into `build/srmodels/srmodels.bin`; `idf.py flash` writes app,
+resources and model in one pass.

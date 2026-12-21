@@ -117,11 +117,11 @@ void dispatch_ui(ActionKind kind) {
             screen_manager.pop();
             return;
         }
-        auto *shelf = dynamic_cast<HyggeShelfScreen *>(current);
-        if (!shelf) {
-            screen_manager.top();
-            shelf = dynamic_cast<HyggeShelfScreen *>(screen_manager.current_screen());
-        }
+        (void)current;
+        // The app's root screen is always HyggeShelfScreen; top() returns to
+        // it from any mode screen (a no-op on the root). RTTI is disabled.
+        screen_manager.top();
+        auto *shelf = static_cast<HyggeShelfScreen *>(screen_manager.current_screen());
         if (!shelf) return;
         switch (kind) {
             case ActionKind::Chooser: shelf->open_avatar_chooser(); break;
