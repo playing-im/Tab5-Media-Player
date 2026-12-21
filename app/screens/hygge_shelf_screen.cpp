@@ -824,7 +824,7 @@ void HyggeShelfScreen::start_loading() {
     }
     if (loader_.root) {
         lv_obj_set_hidden(loader_.root, false);
-        watching_loader_set_caption(loader_, "Loading...");
+        watching_loader_set_caption(loader_, "Starting...");
         if (loader_.active) watching_loader_set_active(loader_, false);
         watching_loader_set_active(loader_, true);
     }

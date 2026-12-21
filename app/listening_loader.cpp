@@ -212,7 +212,7 @@ ListeningLoader listening_loader_create(lv_obj_t *parent, uint32_t bg, uint32_t 
     lv_obj_set_clickable(loader.fill, false);
 
     loader.caption = lv_label_create(loader.root);
-    lv_label_set_text(loader.caption, "Loading…");
+    lv_label_set_text(loader.caption, "Starting...");
     lv_obj_set_style_text_font(loader.caption, lv_widgets_resolved_font(LV_WIDGETS_FONT_BODY), 0);
     lv_obj_set_style_text_color(loader.caption, lv_color_hex(muted), 0);
     lv_obj_set_style_margin_top(loader.caption, 12, 0);
