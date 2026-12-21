@@ -32,6 +32,13 @@ const Palette &palette() {
     static const Palette dark = { 0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, 0xFBBF24 };
     return settings_shelf_dark() ? dark : light;
 }
+int json_int(const std::string &object, const char *key, int fallback) {
+    const std::string needle = std::string("\"") + key + "\":";
+    const std::size_t at = object.find(needle);
+    if (at == std::string::npos) return fallback;
+    return std::atoi(object.c_str() + at + needle.size());
+}
+
 const lv_font_t *body_font() {
     const lv_font_t *font = lv_widgets_font(LV_WIDGETS_FONT_BODY);
     return font ? font : &lv_font_montserrat_24;
@@ -116,23 +123,23 @@ void HyggeQuoteScreen::build() {
     lv_obj_center(message_);
     lv_obj_set_clickable(message_, false);
 
-    voice_badge_ = lv_obj_create(root_);
-    lv_obj_set_size(voice_badge_, 48, 48);
-    lv_obj_align(voice_badge_, LV_ALIGN_TOP_RIGHT, -20, 20);
-    lv_obj_set_style_bg_color(voice_badge_, lv_color_hex(0x1B1815), 0);
-    lv_obj_set_style_bg_opa(voice_badge_, LV_OPA_60, 0);
-    lv_obj_set_style_radius(voice_badge_, 16, 0);
-    lv_obj_set_style_border_width(voice_badge_, 0, 0);
-    lv_obj_set_style_pad_all(voice_badge_, 0, 0);
-    lv_obj_set_scrollable(voice_badge_, false);
-    lv_obj_set_clickable(voice_badge_, false);
-    lv_obj_t *voice_icon = lv_label_create(voice_badge_);
-    lv_obj_set_clickable(voice_icon, false);
-    lv_label_set_text(voice_icon, TABLER_VOLUME_2);
-    lv_obj_set_style_text_font(voice_icon, &icon_36, 0);
-    lv_obj_set_style_text_color(voice_icon, lv_color_hex(0xFBBF24), 0);
-    lv_obj_center(voice_icon);
-    lv_obj_set_hidden(voice_badge_, true);
+    dash_ = lv_obj_create(root_);
+    lv_obj_remove_style_all(dash_);
+    lv_obj_set_size(dash_, 20, 3);
+    lv_obj_set_style_radius(dash_, 1, 0);
+    lv_obj_set_style_bg_color(dash_, lv_color_hex(0xFBBF24), 0);
+    lv_obj_set_style_bg_opa(dash_, LV_OPA_COVER, 0);
+    lv_obj_set_clickable(dash_, false);
+    lv_obj_set_hidden(dash_, true);
+
+    voice_icon_ = lv_label_create(root_);
+    lv_obj_set_clickable(voice_icon_, false);
+    lv_obj_set_size(voice_icon_, 36, 36);
+    lv_obj_set_style_text_align(voice_icon_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text(voice_icon_, TABLER_VOLUME_2);
+    lv_obj_set_style_text_font(voice_icon_, &icon_36, 0);
+    lv_obj_set_style_text_color(voice_icon_, lv_color_hex(0xFBBF24), 0);
+    lv_obj_set_hidden(voice_icon_, true);
 }
 
 void HyggeQuoteScreen::onEnter() {
@@ -154,7 +161,7 @@ void HyggeQuoteScreen::toggle_voice() {
     voice_generation_.fetch_add(1);
     voice_stop_.store(false);
     voice_active_ = true;
-    if (voice_badge_) lv_obj_set_hidden(voice_badge_, false);
+    update_voice_indicator();
     auto self = std::static_pointer_cast<HyggeQuoteScreen>(shared_from_this());
     auto *context = new VoiceContext{ self, voice_generation_.load(), offset_ };
 #ifdef ESP_PLATFORM
@@ -167,7 +174,7 @@ void HyggeQuoteScreen::toggle_voice() {
     if (created != pdPASS) {
         delete context;
         voice_active_ = false;
-        if (voice_badge_) lv_obj_set_hidden(voice_badge_, true);
+        update_voice_indicator();
     }
 }
 
@@ -176,7 +183,7 @@ void HyggeQuoteScreen::stop_voice() {
     voice_stop_.store(true);
     audio_output_close();
     voice_active_ = false;
-    if (voice_badge_) lv_obj_set_hidden(voice_badge_, true);
+    update_voice_indicator();
 }
 
 void HyggeQuoteScreen::voice_task(void *arg) {
@@ -253,7 +260,32 @@ void HyggeQuoteScreen::voice_task(void *arg) {
 void HyggeQuoteScreen::finish_voice(bool ok) {
     (void)ok;
     voice_active_ = false;
-    if (voice_badge_) lv_obj_set_hidden(voice_badge_, true);
+    update_voice_indicator();
+}
+
+void HyggeQuoteScreen::update_voice_indicator() {
+    if (!dash_ || !voice_icon_) return;
+    if (!have_layout_) {
+        lv_obj_set_hidden(dash_, true);
+        lv_obj_set_hidden(voice_icon_, true);
+        return;
+    }
+    lv_obj_set_hidden(dash_, voice_active_);
+    lv_obj_set_hidden(voice_icon_, !voice_active_);
+}
+
+void HyggeQuoteScreen::apply_slot(const SlotLayout &layout) {
+    have_layout_ = layout.valid;
+    if (layout.valid) {
+        slot_x_ = layout.x;
+        slot_y_ = layout.y;
+        slot_w_ = layout.w;
+        slot_h_ = layout.h;
+        lv_obj_set_pos(dash_, slot_x_ + 1, slot_y_ + (slot_h_ - 3) / 2);
+        lv_obj_set_pos(voice_icon_, slot_x_ + slot_w_ / 2 - 18,
+                       slot_y_ + slot_h_ / 2 - 18);
+    }
+    update_voice_indicator();
 }
 
 void HyggeQuoteScreen::change_day(int delta) {
@@ -308,11 +340,34 @@ void HyggeQuoteScreen::fetch_task(void *arg) {
             free_quote(buffer);
         }
     }
+    SlotLayout layout;
+    if (image) {
+        const std::string layout_path =
+            "/quote/layout?offset=" + std::to_string(offset) + "&theme=" + theme;
+        std::string body;
+        if (station::http_call("GET", layout_path.c_str(), nullptr, &body)) {
+            const std::size_t slot_at = body.find("\"slot\"");
+            if (slot_at != std::string::npos) {
+                const std::string slot = body.substr(slot_at);
+                const int x = json_int(slot, "x", -1);
+                const int y = json_int(slot, "y", -1);
+                const int w = json_int(slot, "w", 0);
+                const int h = json_int(slot, "h", 0);
+                if (x >= 0 && y >= 0 && w > 0 && h > 0) {
+                    layout.x = x;
+                    layout.y = y;
+                    layout.w = w;
+                    layout.h = h;
+                    layout.valid = true;
+                }
+            }
+        }
+    }
     lv_lock();
-    lv_async_call([weak, image, gen] {
+    lv_async_call([weak, image, layout, gen] {
         if (auto self = weak.lock(); self && self->generation_.load() == gen) {
             self->loading_ = false;
-            if (image) self->apply_image(image);
+            if (image) self->apply_image(image, layout);
             else self->set_message("No quote for this day");
         }
     });
@@ -324,7 +379,7 @@ void HyggeQuoteScreen::fetch_task(void *arg) {
 #endif
 }
 
-void HyggeQuoteScreen::apply_image(std::shared_ptr<QuoteImage> image) {
+void HyggeQuoteScreen::apply_image(std::shared_ptr<QuoteImage> image, const SlotLayout &layout) {
     dsc_ = {};
     dsc_.header.magic = LV_IMAGE_HEADER_MAGIC;
     dsc_.header.cf = LV_COLOR_FORMAT_RGB565;
@@ -336,7 +391,10 @@ void HyggeQuoteScreen::apply_image(std::shared_ptr<QuoteImage> image) {
     image_owner_ = std::move(image);
     lv_image_set_src(image_, &dsc_);
     lv_obj_center(image_);
+    apply_slot(layout);
     lv_obj_set_hidden(message_, true);
+    if (voice_icon_) lv_obj_move_foreground(voice_icon_);
+    if (dash_) lv_obj_move_foreground(dash_);
 }
 
 void HyggeQuoteScreen::set_message(const char *message) {

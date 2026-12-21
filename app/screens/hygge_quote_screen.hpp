@@ -33,10 +33,20 @@ private:
         int offset = 0;
     };
 
+    struct SlotLayout {
+        int32_t x = 0;
+        int32_t y = 0;
+        int32_t w = 22;
+        int32_t h = 24;
+        bool valid = false;
+    };
+
     static void fetch_task(void *arg);
     static void voice_task(void *arg);
     void fetch(int offset);
-    void apply_image(std::shared_ptr<QuoteImage> image);
+    void apply_image(std::shared_ptr<QuoteImage> image, const SlotLayout &layout);
+    void apply_slot(const SlotLayout &layout);
+    void update_voice_indicator();
     void change_day(int delta);
     void set_message(const char *message);
     void toggle_voice();
@@ -53,7 +63,13 @@ private:
     std::atomic<uint32_t> voice_generation_{ 0 };
     std::atomic<bool> voice_stop_{ false };
     bool voice_active_ = false;
-    lv_obj_t *voice_badge_ = nullptr;
+    bool have_layout_ = false;
+    int32_t slot_x_ = 0;
+    int32_t slot_y_ = 0;
+    int32_t slot_w_ = 22;
+    int32_t slot_h_ = 24;
+    lv_obj_t *dash_ = nullptr;
+    lv_obj_t *voice_icon_ = nullptr;
     int offset_ = 0;
     lv_point_t press_ = {};
     bool swiped_ = false;
