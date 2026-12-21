@@ -48,8 +48,7 @@ const lv_font_t *label_font() { return &agdasima_labels; }
 
 // The top bar's height and the token row's box, in panel pixels.
 constexpr int kTopBarHeight = 72;
-constexpr int kUsageHeight = 74;
-constexpr int kUsageBottom = 34;   // the row's bottom above the panel's edge
+constexpr int kClockToBars = 100;  // the air between the digits and the bars
 constexpr int kBarHeight = 14;
 constexpr int kBarGap = 36;        // the air between two bars
 constexpr int kNameGap = 10;       // the air between a bar and its name
@@ -195,6 +194,7 @@ void BenbenClockScreen::build() {
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(bar, 0, 0);
     lv_obj_set_style_pad_all(bar, 0, 0);
+    bar_ = bar;
     const MediaTopBar top = media_top_bar_build(bar, "Clock", [] { screen_manager.pop(); }, nullptr);
 
     // The speaker, while the token usage is being spoken. It sits in the
@@ -308,6 +308,10 @@ void BenbenClockScreen::build() {
         if (swiped_) return;
         speak_usage();
     });
+
+    // The clock is the whole screen until something is said: no bar, no
+    // provider names.
+    update_voice_indicator();
 }
 
 void BenbenClockScreen::onEnter() {
@@ -458,8 +462,21 @@ void BenbenClockScreen::layout_clock() {
     const int total = 4 * cell + colon_cell + 2 * kColonGap;
     const int x0 = (panel_w - total) / 2;
     const int line_height = static_cast<int>(font->line_height);
-    const int usage_top = panel_h - kUsageBottom - kUsageHeight;
-    const int top = kTopBarHeight + (usage_top - kTopBarHeight - line_height) / 2;
+
+    // The clock's digits and the token bars are one composition, centred
+    // vertically on the panel. Measure what the eye sees: the digits' ink
+    // (not their line box, whose ascent and descent are mostly air) and the
+    // bars; the provider names hang under the bars while the usage is
+    // spoken and do not move the composition.
+    const GlyphInk digits = glyph_ink(font, '0');
+    const int ink_top_in_line = digits.baseline - digits.box_h - digits.ofs_y;
+    const int ink_height = digits.box_h;
+    const int name_height = static_cast<int>(label_font()->line_height);
+    const int usage_height = kBarHeight + kNameGap + name_height;
+    const int group_height = ink_height + kClockToBars + kBarHeight;
+    const int group_top = std::max(0, (panel_h - group_height) / 2);
+    const int top = group_top - ink_top_in_line;
+    const int usage_top = group_top + ink_height + kClockToBars;
 
     // The four cells: two for the hour, the colon, two for the minute.
     const int colon_x = x0 + 2 * cell + kColonGap;
@@ -482,7 +499,6 @@ void BenbenClockScreen::layout_clock() {
     // The colon's two dots, where the ':' glyph's two squares were, and
     // centred on the digits' ink: the glyph's box is lifted until its middle
     // sits on the digits' middle (the P4X moves its colon the same way).
-    const GlyphInk digits = glyph_ink(font, '0');
     const int digits_center = top + digits.baseline + digits.center;
     const int colon_baseline = digits_center - colon.center;
     const int colon_box_top = colon_baseline - colon.box_h - colon.ofs_y;
@@ -502,7 +518,7 @@ void BenbenClockScreen::layout_clock() {
     // in the middle (the P4X's rule).
     if (usage_) {
         lv_obj_set_pos(usage_, 0, usage_top);
-        lv_obj_set_size(usage_, LV_PCT(100), kUsageHeight);
+        lv_obj_set_size(usage_, LV_PCT(100), usage_height);
     }
     const int span = ink_right - ink_left;
     const int bar_width = span > 0 ? (span - kBarGap * 2) / 3 : 0;
@@ -517,7 +533,7 @@ void BenbenClockScreen::layout_clock() {
             else x = ink_right - bar_width_;
         }
         lv_obj_set_pos(col, x, 0);
-        lv_obj_set_size(col, bar_width_ > 0 ? bar_width_ : 1, kUsageHeight);
+        lv_obj_set_size(col, bar_width_ > 0 ? bar_width_ : 1, usage_height);
         // The bar on top, its name under it.
         lv_obj_set_size(bar_track_[i], bar_width_ > 0 ? bar_width_ : 1, kBarHeight);
         lv_obj_align(bar_track_[i], LV_ALIGN_TOP_MID, 0, 0);
@@ -577,8 +593,15 @@ void BenbenClockScreen::stop_voice() {
 }
 
 void BenbenClockScreen::update_voice_indicator() {
-    if (!voice_icon_) return;
-    lv_obj_set_hidden(voice_icon_, !voice_active_);
+    // The clock owns the whole screen: the bar (the back chevron, the title
+    // and the speaker) and the provider names appear only while the token
+    // usage is being spoken, and go away when the voice ends. The bars
+    // themselves stay put.
+    if (bar_) lv_obj_set_hidden(bar_, !voice_active_);
+    if (voice_icon_) lv_obj_set_hidden(voice_icon_, !voice_active_);
+    for (int i = 0; i < 3; i++) {
+        if (bar_name_[i]) lv_obj_set_hidden(bar_name_[i], !voice_active_);
+    }
 }
 
 void BenbenClockScreen::voice_task(void *arg) {
