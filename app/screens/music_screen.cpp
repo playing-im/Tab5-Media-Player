@@ -1011,17 +1011,26 @@ void MusicScreen::control_task(void *arg) {
 void MusicScreen::update_progress() {
     if (!progress_track_ || !time_row_) return;
     const bool problem = !station_ok_;
+    const bool resting = have_state_ && !problem && state_.source == "schedule";
     const bool playing_state = have_state_ && !problem &&
                                (state_.source == "listening" || state_.source == "roon") &&
                                state_.duration > 0.0;
-    const bool show = playing_state || problem;
+    const bool show = playing_state || resting || problem;
     lv_obj_set_hidden(progress_track_, !show);
     lv_obj_set_hidden(time_row_, !show);
     if (!show) return;
-    if (problem) {
+    if (problem || resting) {
         lv_obj_set_width(progress_fill_, 0);
-        lv_label_set_text(time_current_, "--:--");
-        lv_label_set_text(time_duration_, "--:--");
+        if (problem) {
+            lv_label_set_text(time_current_, "--:--");
+            lv_label_set_text(time_duration_, "--:--");
+        } else {
+            char duration[16];
+            media_format_time(duration, sizeof(duration),
+                              static_cast<int64_t>(state_.duration));
+            lv_label_set_text(time_current_, "0:00");
+            lv_label_set_text(time_duration_, duration);
+        }
         return;
     }
     const bool playing = state_.state == "playing" || state_.should_play;
