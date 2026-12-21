@@ -167,6 +167,30 @@
       "format": "RGB565A8",
       "width": 56,
       "height": 56
+    },
+    "benben_avatar_light_large": {
+      "file": "images/benben-avatar-light-large.png",
+      "format": "RGB565A8",
+      "width": 180,
+      "height": 180
+    },
+    "benben_avatar_dark_large": {
+      "file": "images/benben-avatar-dark-large.png",
+      "format": "RGB565A8",
+      "width": 180,
+      "height": 180
+    },
+    "haji_avatar_light_large": {
+      "file": "images/haji-avatar-light-large.png",
+      "format": "RGB565A8",
+      "width": 180,
+      "height": 180
+    },
+    "haji_avatar_dark_large": {
+      "file": "images/haji-avatar-dark-large.png",
+      "format": "RGB565A8",
+      "width": 180,
+      "height": 180
     }
   },
   "font": {
@@ -255,7 +279,9 @@
         "TABLER_LAYOUT_GRID": "tabler/layout-grid.svg",
         "TABLER_CIRCLE_CHECK": "tabler/circle-check.svg",
         "TABLER_INFUSE": "tabler/infuse.svg",
-        "TABLER_DEVICE_TV": "tabler/device-tv.svg"
+        "TABLER_DEVICE_TV": "tabler/device-tv.svg",
+        "TABLER_CLOCK": "tabler/clock.svg",
+        "TABLER_QUOTE": "tabler/quote.svg"
       }
     },
     "noto_sans_cjk_24": {
@@ -271,6 +297,14 @@
       "pack": true,
       "font": "fonts/NotoSansCJK-subset.ttf",
       "glyph_file": "fonts/cjk_glyphs.txt"
+    },
+    "agdasima_clock": {
+      "size": 320,
+      "bpp": 4,
+      "font": "fonts/Agdasima-Bold.ttf",
+      "glyph": [
+        "0123456789:"
+      ]
     }
   }
 }

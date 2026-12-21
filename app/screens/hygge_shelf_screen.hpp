@@ -80,7 +80,11 @@ private:
     void select_tab(int tab);
     void change_page(int delta);
     void open_settings();
-    void toggle_member();
+    void open_persona_menu();
+    void open_clock();
+    void open_quote();
+    void open_avatar_chooser();
+    void select_member(const std::string &member);
     void open_collection(const Item &item);
     void close_collection();
     void play(const Item &item);
@@ -122,10 +126,6 @@ private:
     lv_obj_t *page_prev_icon_ = nullptr;
     lv_obj_t *page_next_icon_ = nullptr;
     lv_obj_t *page_label_ = nullptr;
-    lv_obj_t *theme_button_ = nullptr;
-    lv_obj_t *theme_icon_ = nullptr;
-    lv_obj_t *settings_button_ = nullptr;
-    lv_obj_t *settings_icon_ = nullptr;
     lv_obj_t *avatar_ = nullptr;
     lv_obj_t *avatar_image_ = nullptr;
     lv_obj_t *list_ = nullptr;

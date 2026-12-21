@@ -735,3 +735,29 @@ Opening the USB-Serial-JTAG port resets the board, so every
 `./run.sh esp32p4 --verify` starts from a fresh boot on the Home screen. A
 script cannot pick up where a previous run left off; drive the whole path from
 Home in one script.
+
+## Shelf persona menu, Benben clock and Hygge quote
+
+The shelf toolbar keeps only the three media tabs on the left and one 56×56
+square avatar button on the right (same height and top/bottom alignment as the
+tabs). Tapping the avatar opens the persona popover; Clock (Benben) or Quote
+(Hygge) is persona-specific, Theme toggles the persisted Light/Dark shelf
+setting and shows only a sun/moon icon, Settings reuses the embedded
+`HomeScreen`, and Exit opens the full-screen avatar chooser. The chosen member
+and theme persist in NVS (`settings_shelf_benben`, `settings_shelf_dark`);
+member identity also drives the shelf accent (Benben sky blue, Hygge amber).
+
+Benben's clock is its own full-screen screen: the digits use the Agdasima Bold
+resource generated from Benben's clock typeface, the host `/clock` endpoint
+supplies epoch plus three provider percentages, and `eco_screen::hold_awake`
+keeps the panel lit while the clock is open. The clock does not expose P4X
+mic/camera badges or voice logic.
+
+Hygge's quote is a menu-opened full-screen 1280×720 RGB565 poster fetched from
+the host `/quote?offset=&theme=`. The host renders the walkingweekend quote
+over a full-bleed photo with a dynamic, semi-transparent bottom panel, and the
+Tab5 streams the body straight into a PSRAM frame buffer (`http_get_binary`,
+no large internal-heap copy). Swipe right advances a day, swipe left goes back,
+and the combined `< Quote` button returns to the shelf. The station is an
+independent host process; only upstream quote data and approved assets are
+shared with the P4X duo station.

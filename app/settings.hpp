@@ -99,3 +99,6 @@ void settings_set_browser_layout(BrowserLayout layout);
 
 bool settings_shelf_dark();
 void settings_set_shelf_dark(bool dark);
+
+bool settings_shelf_benben();
+void settings_set_shelf_benben(bool benben);

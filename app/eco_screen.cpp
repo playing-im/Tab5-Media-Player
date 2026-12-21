@@ -23,7 +23,7 @@ uint32_t timeout_ms_ = kDefaultTimeoutMs;
 bool screen_off_ = false;
 bool fading_ = false;
 uint32_t fade_start_ms_ = 0;
-bool video_playback_ = false;
+bool keep_awake_ = false;
 
 inline uint8_t wake_brightness(uint32_t elapsed_ms, uint32_t fade_ms, uint8_t full) {
     if (fade_ms == 0 || elapsed_ms >= fade_ms) return full;
@@ -59,7 +59,7 @@ void wake() {
 }
 
 void off() {
-    if (timeout_ms_ == 0 || video_playback_) return;
+    if (timeout_ms_ == 0 || keep_awake_) return;
     ESP_LOGI(kEcoTag, "screen off");
     screen_off_ = true;
     bsp_display_set_brightness(0);
@@ -109,7 +109,7 @@ void detach(lv_display_t *display) {
 
 void tick() {
     fade_tick();
-    if (screen_off_ || video_playback_ || timeout_ms_ == 0) return;
+    if (screen_off_ || keep_awake_ || timeout_ms_ == 0) return;
     const uint32_t inactive_ms = s_display ? lv_display_get_inactive_time(s_display) : 0;
     if (inactive_ms >= timeout_ms_) off();
 }
@@ -120,12 +120,17 @@ void activity() {
 }
 
 void playback_begin(bool video) {
-    video_playback_ = video;
+    keep_awake_ = video;
     activity();
 }
 
 void playback_end() {
-    video_playback_ = false;
+    keep_awake_ = false;
+    activity();
+}
+
+void hold_awake(bool on) {
+    keep_awake_ = on;
     activity();
 }
 

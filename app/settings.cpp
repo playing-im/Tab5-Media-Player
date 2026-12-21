@@ -219,6 +219,7 @@ Setting<"screentimeout", uint32_t, +[](uint32_t seconds) -> uint32_t {
 }> s_screen_timeout{1800};
 
 Setting<"shelfdark", uint8_t, sanitize_flag> s_shelf_dark{0};
+Setting<"shelfmember", uint8_t, sanitize_flag> s_shelf_benben{0};
 
 template <typename Fn>
 void for_each_setting(Fn &&fn) {
@@ -249,6 +250,7 @@ void for_each_setting(Fn &&fn) {
     fn(s_browser_layout);
     fn(s_screen_timeout);
     fn(s_shelf_dark);
+    fn(s_shelf_benben);
 }
 
 }  // namespace
@@ -490,4 +492,12 @@ bool settings_shelf_dark() {
 
 void settings_set_shelf_dark(bool dark) {
     s_shelf_dark.set(dark);
+}
+
+bool settings_shelf_benben() {
+    return s_shelf_benben.get() != 0;
+}
+
+void settings_set_shelf_benben(bool benben) {
+    s_shelf_benben.set(benben);
 }

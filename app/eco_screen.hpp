@@ -18,6 +18,7 @@ void tick();
 void activity();
 void playback_begin(bool video);
 void playback_end();
+void hold_awake(bool on);
 void set_timeout_ms(uint32_t timeout_ms);
 bool is_screen_off();
 

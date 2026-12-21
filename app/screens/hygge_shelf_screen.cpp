@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 #include "hygge_shelf_screen.hpp"
 
+#include "avatar_chooser_screen.hpp"
+#include "benben_clock_screen.hpp"
 #include "home_screen.hpp"
+#include "hygge_quote_screen.hpp"
 #include "live_stream_screen.hpp"
 #include "resources.h"
 #include "screen_manager.hpp"
@@ -29,6 +32,7 @@ static constexpr uint16_t kVideoPosterHeight = 90;
 static constexpr uint16_t kStoryPosterWidth = 220;
 static constexpr uint16_t kStoryPosterHeight = 330;
 static constexpr uint32_t kAmber = 0xF59E0B;
+static constexpr uint32_t kSky = 0x38BDF8;
 
 static const lv_font_t *body_font() {
     const lv_font_t *font = lv_widgets_font(LV_WIDGETS_FONT_BODY);
@@ -144,13 +148,21 @@ static std::vector<std::string> json_objects(const std::string &body, const char
 }
 
 const HyggeShelfScreen::Palette &HyggeShelfScreen::palette() const {
-    static const Palette light = {
+    static const Palette light_hygge = {
         0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, kAmber, 0x1E1B16, 0xB45309,
     };
-    static const Palette dark = {
+    static const Palette dark_hygge = {
         0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, kAmber, 0x1E1B16, 0xFBBF24,
     };
-    return dark_ ? dark : light;
+    static const Palette light_benben = {
+        0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, kSky, 0x1E1B16, 0xB45309,
+    };
+    static const Palette dark_benben = {
+        0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, kSky, 0x1E1B16, 0xFBBF24,
+    };
+    const bool benben = member_ == "benben";
+    if (dark_) return benben ? dark_benben : dark_hygge;
+    return benben ? light_benben : light_hygge;
 }
 
 int HyggeShelfScreen::page_size() const {
@@ -184,12 +196,14 @@ int HyggeShelfScreen::page_count() const {
 
 void HyggeShelfScreen::build() {
     dark_ = settings_shelf_dark();
+    member_ = settings_shelf_benben() ? "benben" : "hygge";
+    requested_member_ = member_;
     const Palette &p = palette();
     lv_obj_set_style_bg_color(root_, lv_color_hex(p.bg), 0);
     lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_all(root_, 18, 0);
     lv_obj_set_flex_flow(root_, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(root_, 12, 0);
+    lv_obj_set_style_pad_row(root_, 32, 0);
     lv_obj_set_scrollable(root_, false);
 
     toolbar_ = plain_container(root_);
@@ -241,6 +255,8 @@ void HyggeShelfScreen::build() {
     tabs_ = plain_container(toolbar_);
     lv_obj_set_size(tabs_, LV_SIZE_CONTENT, 56);
     lv_obj_align(tabs_, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_set_style_pad_top(tabs_, 0, 0);
+    lv_obj_set_style_pad_bottom(tabs_, 0, 0);
     lv_obj_set_flex_flow(tabs_, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(tabs_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -297,33 +313,17 @@ void HyggeShelfScreen::build() {
     lv_obj_t *right_group = plain_container(toolbar_);
     lv_obj_set_size(right_group, LV_SIZE_CONTENT, 56);
     lv_obj_align(right_group, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_set_style_pad_top(right_group, 0, 0);
+    lv_obj_set_style_pad_bottom(right_group, 0, 0);
     lv_obj_set_flex_flow(right_group, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(right_group, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(right_group, 10, 0);
 
-    theme_button_ = card_button(right_group, p.card, 28);
-    lv_obj_set_size(theme_button_, 56, 56);
-    theme_icon_ = lv_label_create(theme_button_);
-    lv_obj_set_style_text_font(theme_icon_, &icon_36, 0);
-    lv_obj_center(theme_icon_);
-    lv_obj_add_event_fn(theme_button_, LV_EVENT_CLICKED, [this](lv_event_t *) {
-        toggle_theme();
-    });
-
-    settings_button_ = card_button(right_group, p.card, 28);
-    lv_obj_set_size(settings_button_, 56, 56);
-    settings_icon_ = lv_label_create(settings_button_);
-    lv_label_set_text(settings_icon_, TABLER_ADJUSTMENTS_HORIZONTAL);
-    lv_obj_set_style_text_font(settings_icon_, &icon_36, 0);
-    lv_obj_set_style_text_color(settings_icon_, lv_color_hex(p.text), 0);
-    lv_obj_center(settings_icon_);
-    lv_obj_add_event_fn(settings_button_, LV_EVENT_CLICKED, [this](lv_event_t *) {
-        open_settings();
-    });
-
-    avatar_ = card_button(right_group, p.card, 28);
+    avatar_ = card_button(right_group, p.card, 16);
     lv_obj_set_size(avatar_, 56, 56);
+    lv_obj_set_style_border_width(avatar_, 0, 0);
+    lv_obj_set_style_pad_all(avatar_, 0, 0);
     lv_obj_set_style_bg_color(avatar_, lv_color_hex(p.card), 0);
     lv_obj_set_style_bg_opa(avatar_, LV_OPA_COVER, 0);
     avatar_image_ = lv_image_create(avatar_);
@@ -331,11 +331,8 @@ void HyggeShelfScreen::build() {
     lv_obj_set_clickable(avatar_image_, false);
     lv_obj_center(avatar_image_);
     lv_obj_add_event_fn(avatar_, LV_EVENT_CLICKED, [this](lv_event_t *) {
-        toggle_member();
+        open_persona_menu();
     });
-
-    // Rightmost order: Settings, Theme, profile avatar.
-    lv_obj_move_to_index(theme_button_, 1);
 
     list_ = plain_container(root_);
     lv_obj_set_width(list_, LV_PCT(100));
@@ -360,21 +357,6 @@ void HyggeShelfScreen::apply_theme() {
     if (list_) {
         lv_obj_set_style_bg_color(list_, lv_color_hex(p.bg), 0);
         lv_obj_set_style_bg_opa(list_, LV_OPA_COVER, 0);
-    }
-    if (theme_button_) {
-        lv_obj_set_style_bg_color(theme_button_, lv_color_hex(p.card), 0);
-        lv_obj_set_style_bg_opa(theme_button_, LV_OPA_COVER, 0);
-    }
-    if (theme_icon_) {
-        lv_label_set_text(theme_icon_, dark_ ? TABLER_SUN : TABLER_MOON);
-        lv_obj_set_style_text_color(theme_icon_, lv_color_hex(p.text), 0);
-    }
-    if (settings_button_) {
-        lv_obj_set_style_bg_color(settings_button_, lv_color_hex(p.card), 0);
-        lv_obj_set_style_bg_opa(settings_button_, LV_OPA_COVER, 0);
-    }
-    if (settings_icon_) {
-        lv_obj_set_style_text_color(settings_icon_, lv_color_hex(p.text), 0);
     }
     if (avatar_) {
         lv_obj_set_style_bg_color(avatar_, lv_color_hex(p.card), 0);
@@ -778,10 +760,6 @@ void HyggeShelfScreen::rebuild_toolbar() {
                                     lv_color_hex(has_next ? p.text : p.muted), 0);
         lv_obj_set_style_opa(page_next_, has_next ? LV_OPA_COVER : LV_OPA_40, 0);
     }
-    if (theme_icon_) {
-        lv_label_set_text(theme_icon_, dark_ ? TABLER_SUN : TABLER_MOON);
-        lv_obj_set_style_text_color(theme_icon_, lv_color_hex(p.text), 0);
-    }
 }
 
 void HyggeShelfScreen::rebuild_list() {
@@ -948,14 +926,86 @@ void HyggeShelfScreen::rebuild_list() {
     }
 }
 
-void HyggeShelfScreen::toggle_member() {
+void HyggeShelfScreen::select_member(const std::string &member) {
+    if (member != "benben" && member != "hygge") return;
     if (loading_) return;
-    requested_member_ = member_ == "hygge" ? "benben" : "hygge";
-    member_ = requested_member_;
+    const bool changed = member_ != member;
+    member_ = requested_member_ = member;
+    settings_set_shelf_benben(member == "benben");
+    settings_commit();
+    if (!changed) {
+        rebuild_list();
+        return;
+    }
     collections_.clear();
     status_.clear();
     apply_theme();
     start_loading();
+}
+
+void HyggeShelfScreen::open_persona_menu() {
+    const Palette &p = palette();
+    std::weak_ptr<HyggeShelfScreen> weak = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
+    lv_obj_t *pop = lv_popover_open(avatar_);
+    lv_obj_set_style_bg_color(pop, lv_color_hex(p.card), 0);
+    lv_obj_set_style_bg_opa(pop, LV_OPA_COVER, 0);
+    auto heading = lv_popover_heading_create(pop, member_ == "benben" ? "Benben" : "Hygge");
+    lv_obj_set_style_text_color(heading, lv_color_hex(p.muted), 0);
+    auto style_row = [&p](lv_obj_t *row) {
+        for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
+            lv_obj_set_style_text_color(lv_obj_get_child(row, i), lv_color_hex(p.text), 0);
+        }
+    };
+
+    lv_obj_t *row = nullptr;
+    if (member_ == "benben") {
+        row = lv_popover_row_create(pop, TABLER_CLOCK, &icon_36, "Clock",
+                                    [weak](lv_event_t *) {
+            if (auto self = weak.lock()) self->open_clock();
+        });
+    } else {
+        row = lv_popover_row_create(pop, TABLER_QUOTE, &icon_36, "Quote",
+                                    [weak](lv_event_t *) {
+            if (auto self = weak.lock()) self->open_quote();
+        });
+    }
+    style_row(row);
+
+    row = lv_popover_row_create(pop, dark_ ? TABLER_SUN : TABLER_MOON, &icon_36,
+                                "Theme",
+                                [weak](lv_event_t *) {
+        if (auto self = weak.lock()) self->toggle_theme();
+    });
+    style_row(row);
+
+    row = lv_popover_row_create(pop, TABLER_ADJUSTMENTS_HORIZONTAL, &icon_36, "Settings",
+                                [weak](lv_event_t *) {
+        if (auto self = weak.lock()) self->open_settings();
+    });
+    style_row(row);
+
+    lv_popover_separator_create(pop);
+    row = lv_popover_row_create(pop, TABLER_X, &icon_36, "Exit",
+                                [weak](lv_event_t *) {
+        if (auto self = weak.lock()) self->open_avatar_chooser();
+    });
+    style_row(row);
+}
+
+void HyggeShelfScreen::open_clock() {
+    screen_manager.push(std::make_shared<BenbenClockScreen>());
+}
+
+void HyggeShelfScreen::open_quote() {
+    screen_manager.push(std::make_shared<HyggeQuoteScreen>());
+}
+
+void HyggeShelfScreen::open_avatar_chooser() {
+    std::weak_ptr<HyggeShelfScreen> weak = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
+    screen_manager.push(std::make_shared<AvatarChooserScreen>(
+        [weak](const std::string &member) {
+            if (auto self = weak.lock()) self->select_member(member);
+        }));
 }
 
 void HyggeShelfScreen::open_collection(const Item &item) {
