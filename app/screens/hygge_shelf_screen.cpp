@@ -32,7 +32,7 @@ static constexpr uint16_t kVideoPosterHeight = 90;
 static constexpr uint16_t kStoryPosterWidth = 220;
 static constexpr uint16_t kStoryPosterHeight = 330;
 static constexpr uint32_t kAmber = 0xF59E0B;
-static constexpr uint32_t kAmber200 = 0xFDE68A;
+static constexpr uint32_t kStone200 = 0xE7E5E4;
 static constexpr uint32_t kErrorBubble = 0x2A241E;
 static constexpr uint32_t kSky = 0x38BDF8;
 
@@ -106,7 +106,7 @@ static std::string play_error(const std::string &response) {
         lowered.find("not a bot") != std::string::npos) {
         return "Video needs YouTube sign-in on the host";
     }
-    if (lowered.find("already active") != std::string::npos) return "Another item is playing";
+    if (lowered.find("already active") != std::string::npos) return "another item is playing";
     if (lowered.find("format") != std::string::npos) return "No playable format for this video";
     if (lowered.find("off-shelf") != std::string::npos) return "Not on the approved Hygge shelf";
     if (lowered.find("local video file") != std::string::npos) return "Local video file missing";
@@ -151,16 +151,16 @@ static std::vector<std::string> json_objects(const std::string &body, const char
 
 const HyggeShelfScreen::Palette &HyggeShelfScreen::palette() const {
     static const Palette light_hygge = {
-        0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, kAmber, 0x1E1B16, kAmber200,
+        0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, kAmber, 0x1E1B16, kStone200,
     };
     static const Palette dark_hygge = {
-        0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, kAmber, 0x1E1B16, kAmber200,
+        0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, kAmber, 0x1E1B16, kStone200,
     };
     static const Palette light_benben = {
-        0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, kSky, 0x1E1B16, kAmber200,
+        0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, kSky, 0x1E1B16, kStone200,
     };
     static const Palette dark_benben = {
-        0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, kSky, 0x1E1B16, kAmber200,
+        0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, kSky, 0x1E1B16, kStone200,
     };
     const bool benben = member_ == "benben";
     if (dark_) return benben ? dark_benben : dark_hygge;
