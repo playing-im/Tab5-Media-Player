@@ -6,6 +6,7 @@
 #include "home_screen.hpp"
 #include "hygge_quote_screen.hpp"
 #include "live_stream_screen.hpp"
+#include "music_screen.hpp"
 #include "resources.h"
 #include "screen_manager.hpp"
 #include "settings.hpp"
@@ -1216,6 +1217,11 @@ void HyggeShelfScreen::open_persona_menu() {
             if (auto self = weak.lock()) self->open_clock();
         });
     } else {
+        row = lv_popover_row_create(pop, TABLER_MUSIC, &icon_36, "Music",
+                                    [weak](lv_event_t *) {
+            if (auto self = weak.lock()) self->open_music();
+        });
+        style_row(row);
         row = lv_popover_row_create(pop, TABLER_QUOTE, &icon_36, "Quote",
                                     [weak](lv_event_t *) {
             if (auto self = weak.lock()) self->open_quote();
@@ -1260,6 +1266,10 @@ void HyggeShelfScreen::open_persona_menu() {
 
 void HyggeShelfScreen::open_clock() {
     screen_manager.push(std::make_shared<BenbenClockScreen>());
+}
+
+void HyggeShelfScreen::open_music() {
+    screen_manager.push(std::make_shared<MusicScreen>());
 }
 
 void HyggeShelfScreen::open_quote() {

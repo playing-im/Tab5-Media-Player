@@ -1,0 +1,161 @@
+/* SPDX-License-Identifier: MIT */
+#pragma once
+#include "screen.hpp"
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+class MusicScreen : public Screen {
+public:
+    struct Track {
+        std::string title;
+        std::string artist;
+        double duration = 0.0;
+    };
+
+    void build() override;
+    void onEnter() override;
+    void onExit() override;
+
+private:
+    static constexpr int kWidth = 1280;
+    static constexpr int kHeight = 720;
+    static constexpr int kListWidth = 440;
+    static constexpr int kRightWidth = kWidth - kListWidth;
+    static constexpr int kRightPad = 80;
+    static constexpr int kRightContent = kRightWidth - 2 * kRightPad;
+    static constexpr int kCoverSize = 300;
+    static constexpr size_t kCoverBytes = (size_t)kCoverSize * kCoverSize * 2;
+
+    struct State {
+        bool ok = false;
+        std::string source;
+        std::string state;
+        std::string title;
+        std::string artist;
+        std::string album;
+        std::string source_label;
+        std::string cover_key;
+        std::string cover_paused_key;
+        std::string message;
+        std::string track_id;
+        std::string window_playlist;
+        std::string window_title;
+        std::string window_agent;
+        int window_track_count = 0;
+        std::vector<Track> queue;
+        int index = -1;
+        bool should_play = false;
+        double position = 0.0;
+        double duration = 0.0;
+        int volume = 60;
+    };
+
+    struct CoverImage {
+        uint8_t *data = nullptr;
+        ~CoverImage();
+    };
+
+    struct StateTaskContext {
+        std::weak_ptr<MusicScreen> weak;
+        uint32_t generation = 0;
+        std::string theme;
+    };
+
+    struct CoverTaskContext {
+        std::weak_ptr<MusicScreen> weak;
+        uint32_t generation = 0;
+        std::string key;
+        std::string theme;
+    };
+
+    struct AudioTaskContext {
+        std::weak_ptr<MusicScreen> weak;
+        uint32_t generation = 0;
+        std::string track_id;
+        double offset = 0.0;
+        int volume = 60;
+    };
+
+    struct ControlTaskContext {
+        std::weak_ptr<MusicScreen> weak;
+        std::string control;
+        std::string mode;
+        std::string theme;
+        int index = -1;
+    };
+
+    static void state_task(void *arg);
+    static void cover_task(void *arg);
+    static void audio_task(void *arg);
+    static void control_task(void *arg);
+
+    void schedule_state();
+    void finish_state(bool ok, const std::string &body);
+    void apply_state(const State &state);
+    void rebuild_queue();
+    void update_queue_selection();
+    void schedule_cover(const std::string &key);
+    void apply_cover(std::shared_ptr<CoverImage> image, const std::string &key);
+    void start_audio(const State &state);
+    void stop_audio();
+    void send_control(const char *control, int index = -1);
+    void update_progress();
+    void update_play_icon();
+    void update_volume_label();
+    void set_status(const char *text);
+
+    lv_obj_t *list_panel_ = nullptr;
+    lv_obj_t *header_label_ = nullptr;
+    lv_obj_t *list_ = nullptr;
+    std::vector<lv_obj_t *> cards_;
+    std::string shown_queue_;
+    int scrolled_index_ = -2;
+
+    lv_obj_t *cover_slot_ = nullptr;
+    lv_obj_t *image_ = nullptr;
+    lv_obj_t *gesture_ = nullptr;
+    lv_obj_t *progress_block_ = nullptr;
+    lv_obj_t *progress_track_ = nullptr;
+    lv_obj_t *progress_fill_ = nullptr;
+    lv_obj_t *time_current_ = nullptr;
+    lv_obj_t *time_duration_ = nullptr;
+    lv_obj_t *title_label_ = nullptr;
+    lv_obj_t *artist_label_ = nullptr;
+    lv_obj_t *source_label_ = nullptr;
+    lv_obj_t *window_label_ = nullptr;
+    lv_obj_t *message_label_ = nullptr;
+    lv_obj_t *play_icon_ = nullptr;
+    lv_obj_t *volume_label_ = nullptr;
+    lv_timer_t *state_timer_ = nullptr;
+    lv_timer_t *progress_timer_ = nullptr;
+
+    std::shared_ptr<CoverImage> image_owner_;
+    lv_image_dsc_t dsc_ = {};
+
+    State state_;
+    bool have_state_ = false;
+    std::string theme_ = "dark";
+    int saved_volume_ = 0;
+
+    std::atomic<uint32_t> generation_{ 0 };
+    std::atomic<bool> state_fetching_{ false };
+    std::string desired_cover_key_;
+    std::string requested_cover_key_;
+    std::string shown_cover_key_;
+    std::string failed_cover_key_;
+    std::atomic<bool> cover_fetching_{ false };
+    std::atomic<uint32_t> cover_generation_{ 0 };
+
+    std::atomic<uint32_t> audio_generation_{ 0 };
+    std::atomic<bool> audio_stop_{ false };
+    std::atomic<bool> audio_active_{ false };
+    std::string audio_track_id_;
+
+    int64_t state_at_us_ = 0;
+    lv_point_t press_ = {};
+    bool swiped_ = false;
+};

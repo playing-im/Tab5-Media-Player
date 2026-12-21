@@ -749,11 +749,40 @@ Home in one script.
 ## Shelf persona menu, Benben clock and Hygge quote
 
 The shelf toolbar keeps only the three media tabs on the left and one 56×56
-square avatar button on the right (same height and top/bottom alignment as the
+square avatar button on the right (same height/top and bottom alignment as the
 tabs). Tapping the avatar opens the persona popover over the avatar itself; its
 header is the persona's avatar image beside their name with a divider below,
-then Clock (Benben) or Quote (Hygge), Theme (sun/moon icon only), Settings
-(reuses the embedded `HomeScreen`) and Exit (avatar chooser, no divider above).
+then Music + Quote (Hygge) or Clock (Benben), Theme (sun/moon icon only),
+Settings (reuses the embedded `HomeScreen`) and Exit (avatar chooser, no
+divider above).
+
+### Hygge music mode
+
+The Hygge persona's **Music** row pushes `MusicScreen` (no idle takeover in
+v1). The screen is a two-pane 1280×720 surface. The left 440 px pane is the
+opaque `queue` playlist: scrollable track cards (title + artist), the current
+`index` outlined in amber; tapping a card sends `select` with its index and
+the list scrolls the active card into view. The right pane stacks, with
+space-between: the clean 300×300 RGB565 `/music/cover` tile at the top (one
+key for playing and paused), a progress bar with elapsed/total time (hidden
+for the schedule resting poster), centred title/artist, transport buttons
+(previous/play-pause/next), and a bottom meta row with the source label,
+schedule window line, amber message line and volume buttons. A transparent
+gesture layer over the cover mirrors P4X: tap = play/pause, swipe left/right =
+previous/next, swipe up/down = volumedown/volumeup; the buttons do the same
+through `POST /music/control`. A 250 ms timer advances the progress bar
+locally from `position`/`duration` between the 1 s state polls.
+
+State is polled by a worker task (never on the LVGL task); a cover change
+fetches the 1.8 MB RGB565 frame with `station::http_get_binary` into PSRAM. For
+`source == "listening"` the screen opens `/music/audio?offset=...` with
+`station::http_stream_binary`, buffers partial frames to 4-byte alignment and
+writes 48 kHz stereo s16le chunks to `audio_output_write`; pause/next/exit
+increments the audio generation so the callback stops and closes the output;
+`volume` is applied with `audio_output_apply_volume` and the saved volume is
+restored on exit. A `schedule` state is the portal timetable resting poster;
+its play button starts that hour's window on the local listening player. Roon
+states (AirPlay receiver engine) land in Slice C.
 The chosen member and theme persist in NVS (`settings_shelf_benben`,
 `settings_shelf_dark`); member identity also drives the shelf accent (Benben
 sky blue, Hygge amber).

@@ -90,6 +90,7 @@ private:
     void open_settings();
     void open_persona_menu();
     void open_clock();
+    void open_music();
     void open_quote();
     void open_avatar_chooser();
     void select_member(const std::string &member);
