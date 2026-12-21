@@ -26,14 +26,20 @@
 namespace {
 constexpr int kCardGap = 10;
 constexpr int kCardHeight = 92;
+// 300 ms of 48 kHz stereo s16le PCM is buffered before the output opens so
+// the first I2S writes never underrun while ffmpeg/network catch up.
+constexpr std::size_t kAudioPrebufferBytes = 48000 * 4 * 3 / 10;
 
 struct Palette {
     uint32_t bg, card, text, muted, accent, border, track;
 };
 
 const Palette &palette() {
+    // Light theme uses the Tailwind stone scale: stone-200 page background
+    // so the white cards and left pane stay clearly distinct, stone-300
+    // borders/track, stone-900/500 text.
     static const Palette light = {
-        0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, 0xF59E0B, 0xDDD3C4, 0xE2D9CC,
+        0xE7E5E4, 0xFFFFFF, 0x1C1917, 0x78716C, 0xF59E0B, 0xD6D3D1, 0xD6D3D1,
     };
     static const Palette dark = {
         0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, 0xF59E0B, 0x3D342B, 0x3A322A,
@@ -844,41 +850,78 @@ void MusicScreen::audio_task(void *arg) {
                !self->audio_stop_.load();
     };
     bool opened = false;
+    bool failed = false;
+    uint8_t *prebuffer = alloc_cover(kAudioPrebufferBytes);
+    size_t prebuffer_len = 0;
+    const size_t prebuffer_target = prebuffer ? kAudioPrebufferBytes : 0;
+    uint8_t pending[4] = {};
+    std::size_t pending_len = 0;
+    auto open_output = [&]() -> bool {
+        if (opened) return true;
+        if (audio_output_open(48000, 16, 2, AudioContent::Music) != ESP_OK) return false;
+        opened = true;
+        audio_output_apply_volume(volume);
+        return true;
+    };
+    auto emit = [&](const uint8_t *data, std::size_t len) -> bool {
+        std::size_t i = 0;
+        if (pending_len > 0) {
+            while (i < len && pending_len < 4) pending[pending_len++] = data[i++];
+            if (pending_len == 4) {
+                if (audio_output_write(pending, 4) != ESP_OK) return false;
+                pending_len = 0;
+            }
+        }
+        const std::size_t aligned = ((len - i) / 4) * 4;
+        if (aligned > 0) {
+            if (audio_output_write(const_cast<uint8_t *>(data + i), aligned) != ESP_OK) {
+                return false;
+            }
+            i += aligned;
+        }
+        while (i < len && pending_len < 4) pending[pending_len++] = data[i++];
+        return true;
+    };
     if (still_running()) {
-        const esp_err_t err = audio_output_open(48000, 16, 2, AudioContent::Music);
-        if (err == ESP_OK) {
-            opened = true;
-            audio_output_apply_volume(volume);
-            char path[96];
-            std::snprintf(path, sizeof(path), "/music/audio?offset=%.2f", offset);
-            uint8_t pending[4] = {};
-            std::size_t pending_len = 0;
-            station::http_stream_binary(
-                path,
-                [still_running, &pending, &pending_len](uint8_t *data, std::size_t len) {
-                    if (!still_running()) return false;
-                    std::size_t i = 0;
-                    if (pending_len > 0) {
-                        while (i < len && pending_len < 4) pending[pending_len++] = data[i++];
-                        if (pending_len == 4) {
-                            if (audio_output_write(pending, 4) != ESP_OK) return false;
-                            pending_len = 0;
+        char path[96];
+        std::snprintf(path, sizeof(path), "/music/audio?offset=%.2f", offset);
+        station::http_stream_binary(
+            path,
+            [&](uint8_t *data, std::size_t len) -> bool {
+                if (!still_running()) return false;
+                if (!opened) {
+                    if (prebuffer_target > 0) {
+                        const size_t need = prebuffer_target - prebuffer_len;
+                        const size_t take = std::min(need, len);
+                        std::memcpy(prebuffer + prebuffer_len, data, take);
+                        prebuffer_len += take;
+                        if (prebuffer_len < prebuffer_target) return true;
+                        if (!open_output()) {
+                            failed = true;
+                            return false;
                         }
+                        const bool ok = emit(prebuffer, prebuffer_len);
+                        prebuffer_len = 0;
+                        if (!ok) {
+                            failed = true;
+                            return false;
+                        }
+                        return take < len ? emit(data + take, len - take) : true;
                     }
-                    const std::size_t aligned = ((len - i) / 4) * 4;
-                    if (aligned > 0) {
-                        if (audio_output_write(data + i, aligned) != ESP_OK) return false;
-                        i += aligned;
+                    if (!open_output()) {
+                        failed = true;
+                        return false;
                     }
-                    while (i < len && pending_len < 4) pending[pending_len++] = data[i++];
-                    return true;
-                },
-                30);
-            audio_output_close();
-            opened = false;
+                }
+                return emit(data, len);
+            },
+            30);
+        if (!opened && !failed && prebuffer_len > 0 && still_running()) {
+            if (open_output()) emit(prebuffer, prebuffer_len);
         }
     }
     if (opened) audio_output_close();
+    free_cover(prebuffer);
     if (auto self = weak.lock()) {
         self->audio_active_.store(false);
         lv_lock();
@@ -926,14 +969,20 @@ void MusicScreen::control_task(void *arg) {
     body += "}";
     std::string response;
     station::http_call("POST", "/music/control", body.c_str(), &response);
+    const std::string state_body = json_object_field(response, "state");
     lv_lock();
-    lv_async_call([weak] {
+    lv_async_call([weak, state_body] {
         if (auto self = weak.lock(); self && self->state_timer_) {
-            // Control changed the track/state: drop any in-flight poll that
-            // started before the change so stale progress can never land.
+            // The control response already carries the new state: apply it
+            // immediately and drop any in-flight poll that started earlier so
+            // stale progress can never land.
             self->state_serial_.fetch_add(1);
             self->state_fetching_.store(false);
-            self->schedule_state();
+            if (!state_body.empty()) {
+                self->finish_state(true, state_body);
+            } else {
+                self->schedule_state();
+            }
         }
     });
     lv_unlock();

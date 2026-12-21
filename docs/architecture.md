@@ -759,7 +759,9 @@ divider above).
 ### Hygge music mode
 
 The Hygge persona's **Music** row pushes `MusicScreen` (no idle takeover in
-v1). The screen is a two-pane 1280×720 surface. The left 512 px pane is the
+v1). The screen is a two-pane 1280×720 surface. The light theme uses the Tailwind stone scale (stone-200 page background so
+white cards/panes stay distinct, stone-300 borders and track, stone-900/500
+text). The left 512 px pane is the
 opaque `queue` playlist (no header row): scrollable track cards (rounded number tile `01`, `02`, … + title + artist),
 the current `index` outlined in amber with its number tinted; tapping a card sends `select` with its index and
 the list scrolls the active card into view. The first card starts at y=16, the same top offset as
@@ -788,8 +790,11 @@ invalidates any in-flight state poll (serial check) and triggers a fresh one so
 a stale pre-switch position can never land after a track change; a cover change
 fetches the 1.8 MB RGB565 frame with `station::http_get_binary` into PSRAM. For
 `source == "listening"` the screen opens `/music/audio?offset=...` with
-`station::http_stream_binary`, buffers partial frames to 4-byte alignment and
-writes 48 kHz stereo s16le chunks to `audio_output_write`; track switch or
+`station::http_stream_binary` (30 s socket timeout), buffers ~300 ms of 48 kHz
+stereo s16le PCM in PSRAM before opening `audio_output_open` (so the first I2S
+writes never underrun while the station/ffmpeg ramp up), buffers partial
+frames to 4-byte alignment and writes chunks to `audio_output_write`; control
+POST responses already carry the new state and are applied directly; track switch or
 pause/exit increments the audio generation so the callback stops and closes the
 output, and the audio task reschedules state immediately so the new track's
 stream opens without waiting for the 1 s poll;
