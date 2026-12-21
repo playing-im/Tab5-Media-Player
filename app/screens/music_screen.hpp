@@ -107,6 +107,7 @@ private:
     void send_control(const char *control, int index = -1, bool silent = false);
     void update_progress();
     void set_status(const char *text);
+    void fallback_to_default();
 
     lv_obj_t *list_panel_ = nullptr;
     lv_obj_t *list_ = nullptr;
@@ -142,6 +143,8 @@ private:
     std::atomic<uint32_t> generation_{ 0 };
     std::atomic<uint32_t> state_serial_{ 0 };
     std::atomic<bool> state_fetching_{ false };
+    int station_failures_ = 0;
+    bool fallback_done_ = false;
     std::string desired_cover_key_;
     std::string requested_cover_key_;
     std::string shown_cover_key_;

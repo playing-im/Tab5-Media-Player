@@ -786,7 +786,9 @@ label between them (centred) for station errors/loading. While the station is
 unavailable the progress track stays visible as an empty bar with `--:--`
 times; the resting schedule poster also shows an empty bar with `0:00` and the
 first timetable track's duration; playlist/gesture track switching is ignored
-until a state fetch succeeds again. A 250 ms timer advances the progress bar
+until a state fetch succeeds again. Three failed polls in a row leave the
+music screen and open the persona's default mode instead (Hygge: the quote,
+Benben: the clock). A 250 ms timer advances the progress bar
 locally from `position`/`duration` between the 1 s state polls.
 
 State is polled by a worker task (never on the LVGL task); a control response

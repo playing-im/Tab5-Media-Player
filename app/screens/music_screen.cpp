@@ -3,6 +3,8 @@
 
 #include "audio/audio_output.hpp"
 #include "lvgl.hpp"
+#include "screens/benben_clock_screen.hpp"
+#include "screens/hygge_quote_screen.hpp"
 #include "screens/media_controls.hpp"
 #include "resources.h"
 #include "screen_manager.hpp"
@@ -552,6 +554,9 @@ void MusicScreen::finish_state(bool ok, const std::string &body) {
         if (audio_active_.load()) stop_audio();
         update_progress();
         set_status("Station unavailable");
+        if (++station_failures_ >= 3) {
+            fallback_to_default();
+        }
         return;
     }
     State state;
@@ -585,8 +590,12 @@ void MusicScreen::finish_state(bool ok, const std::string &body) {
         if (audio_active_.load()) stop_audio();
         update_progress();
         set_status(state.message.empty() ? "Music unavailable" : state.message.c_str());
+        if (++station_failures_ >= 3) {
+            fallback_to_default();
+        }
         return;
     }
+    station_failures_ = 0;
     station_ok_ = true;
     apply_state(state);
 }
@@ -1056,6 +1065,21 @@ void MusicScreen::update_progress() {
     media_format_time(duration, sizeof(duration), static_cast<int64_t>(state_.duration));
     lv_label_set_text(time_current_, current);
     lv_label_set_text(time_duration_, duration);
+}
+
+/* Three failed polls in a row mean the station is really gone: leave the
+   music screen and go back to the persona's default mode (Hygge: the quote,
+   Benben: the clock). */
+void MusicScreen::fallback_to_default() {
+    if (fallback_done_) return;
+    fallback_done_ = true;
+    auto self = std::static_pointer_cast<MusicScreen>(shared_from_this());
+    screen_manager.pop();
+    if (settings_shelf_benben()) {
+        screen_manager.push(std::make_shared<BenbenClockScreen>());
+    } else {
+        screen_manager.push(std::make_shared<HyggeQuoteScreen>());
+    }
 }
 
 void MusicScreen::set_status(const char *text) {
