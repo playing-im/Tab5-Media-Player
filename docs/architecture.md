@@ -764,14 +764,15 @@ opaque `queue` playlist (no header row): scrollable track cards (rounded number 
 the current `index` outlined in amber with its number tinted; tapping a card sends `select` with its index and
 the list scrolls the active card into view. The first card starts at y=16, the same top offset as
 the right-pane cover. The 768 px right pane stacks, with
-space-between: the clean 480×480 RGB565 `/music/cover` tile at the top (one
-key for playing and paused), a cover-width (480 px) progress block (bar + elapsed/total time beneath;
-hidden for the schedule resting poster), centred title/artist, and transport buttons
-(previous/play-pause/next). A hidden amber message line sits at the bottom of
-the right pane for station errors. A transparent gesture layer over the cover
-mirrors P4X: tap = play/pause, swipe left/right = previous/next, swipe
-up/down = volumedown/volumeup; the buttons do the same through
-`POST /music/control`. A 250 ms timer advances the progress bar
+space-between: the clean 560×560 RGB565 `/music/cover` tile at the top (one
+key for playing and paused, top slightly below the first playlist card for
+optical alignment), a cover-width (560 px) progress block (bar + elapsed/total
+time beneath; hidden for the schedule resting poster), and centred
+title/artist. There are no transport buttons: a transparent gesture layer over
+the whole right pane mirrors P4X — tap = play/pause, swipe left/right =
+previous/next, swipe up/down = volumedown/volumeup — and tapping a playlist
+card sends `select` through `POST /music/control`. A hidden amber message line
+sits at the bottom of the right pane for station errors. A 250 ms timer advances the progress bar
 locally from `position`/`duration` between the 1 s state polls.
 
 State is polled by a worker task (never on the LVGL task); a cover change

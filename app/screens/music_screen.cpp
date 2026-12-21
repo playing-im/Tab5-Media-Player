@@ -292,8 +292,8 @@ void MusicScreen::build() {
     lv_obj_set_size(panel, kRightWidth, kHeight);
     lv_obj_set_pos(panel, kListWidth, 0);
     lv_obj_set_style_pad_hor(panel, kRightPad, 0);
-    lv_obj_set_style_pad_top(panel, 16, 0);
-    lv_obj_set_style_pad_bottom(panel, 10, 0);
+    lv_obj_set_style_pad_top(panel, 24, 0);
+    lv_obj_set_style_pad_bottom(panel, 12, 0);
     lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -309,41 +309,6 @@ void MusicScreen::build() {
     lv_obj_set_clickable(image_, false);
     lv_obj_set_pos(image_, (kRightContent - kCoverSize) / 2, 0);
     lv_obj_set_hidden(image_, true);
-    gesture_ = lv_obj_create(cover_slot_);
-    lv_obj_set_size(gesture_, kCoverSize, kCoverSize);
-    lv_obj_set_pos(gesture_, (kRightContent - kCoverSize) / 2, 0);
-    lv_obj_set_style_bg_opa(gesture_, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(gesture_, 0, 0);
-    lv_obj_set_style_pad_all(gesture_, 0, 0);
-    lv_obj_set_clickable(gesture_, true);
-    lv_obj_set_scrollable(gesture_, false);
-    lv_obj_add_event_fn(gesture_, LV_EVENT_PRESSED, [this](lv_event_t *event) {
-        swiped_ = false;
-        lv_indev_t *indev = lv_event_get_indev(event);
-        if (indev) lv_indev_get_point(indev, &press_);
-    });
-    lv_obj_add_event_fn(gesture_, LV_EVENT_PRESSING, [this](lv_event_t *event) {
-        if (swiped_) return;
-        lv_indev_t *indev = lv_event_get_indev(event);
-        if (!indev) return;
-        lv_point_t point = {};
-        lv_indev_get_point(indev, &point);
-        const int32_t dx = point.x - press_.x;
-        const int32_t dy = point.y - press_.y;
-        if (std::abs(dy) >= 80 && std::abs(dy) > std::abs(dx)) {
-            swiped_ = true;
-            send_control(dy < 0 ? "volumeup" : "volumedown");
-            return;
-        }
-        if (std::abs(dx) < 80 || std::abs(dx) <= std::abs(dy)) return;
-        swiped_ = true;
-        send_control(dx > 0 ? "next" : "previous");
-    });
-    lv_obj_add_event_fn(gesture_, LV_EVENT_CLICKED, [this](lv_event_t *) {
-        if (swiped_) return;
-        send_control("playpause");
-    });
-
     progress_block_ = lv_obj_create(panel);
     lv_obj_remove_style_all(progress_block_);
     lv_obj_set_size(progress_block_, kCoverSize, 40);
@@ -416,31 +381,6 @@ void MusicScreen::build() {
     lv_label_set_text(artist_label_, "");
     lv_obj_set_clickable(artist_label_, false);
 
-    lv_obj_t *controls = lv_obj_create(panel);
-    lv_obj_remove_style_all(controls);
-    lv_obj_set_size(controls, kRightContent, 80);
-    lv_obj_set_flex_flow(controls, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(controls, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(controls, 24, 0);
-    lv_obj_set_scrollable(controls, false);
-    lv_obj_set_clickable(controls, false);
-    lv_obj_t *prev = media_icon_button(controls, 56, &icon_48, TABLER_PLAYER_TRACK_PREV,
-                                       lv_color_hex(p.text));
-    lv_obj_add_event_fn(prev, LV_EVENT_CLICKED, [this](lv_event_t *) {
-        send_control("previous");
-    });
-    lv_obj_t *play = media_icon_button(controls, 80, &icon_72, TABLER_PLAYER_PLAY,
-                                       lv_color_hex(p.text), &play_icon_);
-    lv_obj_add_event_fn(play, LV_EVENT_CLICKED, [this](lv_event_t *) {
-        send_control("playpause");
-    });
-    lv_obj_t *next = media_icon_button(controls, 56, &icon_48, TABLER_PLAYER_TRACK_NEXT,
-                                       lv_color_hex(p.text));
-    lv_obj_add_event_fn(next, LV_EVENT_CLICKED, [this](lv_event_t *) {
-        send_control("next");
-    });
-
     message_label_ = lv_label_create(root_);
     lv_obj_set_width(message_label_, kRightContent);
     lv_label_set_long_mode(message_label_, LV_LABEL_LONG_MODE_DOTS);
@@ -451,6 +391,41 @@ void MusicScreen::build() {
     lv_label_set_text(message_label_, "");
     lv_obj_set_clickable(message_label_, false);
     lv_obj_set_hidden(message_label_, true);
+
+    gesture_ = lv_obj_create(root_);
+    lv_obj_set_size(gesture_, kRightWidth, kHeight);
+    lv_obj_set_pos(gesture_, kListWidth, 0);
+    lv_obj_set_style_bg_opa(gesture_, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(gesture_, 0, 0);
+    lv_obj_set_style_pad_all(gesture_, 0, 0);
+    lv_obj_set_clickable(gesture_, true);
+    lv_obj_set_scrollable(gesture_, false);
+    lv_obj_add_event_fn(gesture_, LV_EVENT_PRESSED, [this](lv_event_t *event) {
+        swiped_ = false;
+        lv_indev_t *indev = lv_event_get_indev(event);
+        if (indev) lv_indev_get_point(indev, &press_);
+    });
+    lv_obj_add_event_fn(gesture_, LV_EVENT_PRESSING, [this](lv_event_t *event) {
+        if (swiped_) return;
+        lv_indev_t *indev = lv_event_get_indev(event);
+        if (!indev) return;
+        lv_point_t point = {};
+        lv_indev_get_point(indev, &point);
+        const int32_t dx = point.x - press_.x;
+        const int32_t dy = point.y - press_.y;
+        if (std::abs(dy) >= 80 && std::abs(dy) > std::abs(dx)) {
+            swiped_ = true;
+            send_control(dy < 0 ? "volumeup" : "volumedown");
+            return;
+        }
+        if (std::abs(dx) < 80 || std::abs(dx) <= std::abs(dy)) return;
+        swiped_ = true;
+        send_control(dx > 0 ? "next" : "previous");
+    });
+    lv_obj_add_event_fn(gesture_, LV_EVENT_CLICKED, [this](lv_event_t *) {
+        if (swiped_) return;
+        send_control("playpause");
+    });
 }
 
 void MusicScreen::onEnter() {
@@ -579,7 +554,6 @@ void MusicScreen::apply_state(const State &state) {
 
     if (title_label_) lv_label_set_text(title_label_, state.title.c_str());
     if (artist_label_) lv_label_set_text(artist_label_, state.artist.c_str());
-    update_play_icon();
     audio_output_apply_volume(state.volume);
 
     const bool paused = state.state == "paused" && !state.cover_paused_key.empty();
@@ -949,12 +923,6 @@ void MusicScreen::update_progress() {
     media_format_time(duration, sizeof(duration), static_cast<int64_t>(state_.duration));
     lv_label_set_text(time_current_, current);
     lv_label_set_text(time_duration_, duration);
-}
-
-void MusicScreen::update_play_icon() {
-    if (!play_icon_) return;
-    const bool playing = have_state_ && (state_.should_play || state_.state == "playing");
-    lv_label_set_text(play_icon_, playing ? TABLER_PLAYER_PAUSE : TABLER_PLAYER_PLAY);
 }
 
 void MusicScreen::set_status(const char *text) {
