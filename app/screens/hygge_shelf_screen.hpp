@@ -17,6 +17,13 @@ public:
     void onAppear() override;
     void onExit() override;
 
+    // Mode entry points, also used by local voice-action routing.
+    void open_clock();
+    void open_music();
+    void open_quote();
+    void open_avatar_chooser();
+    void open_video_tab();
+
 private:
     struct Poster {
         lv_image_dsc_t dsc{};
@@ -96,10 +103,6 @@ private:
     void change_page(int delta);
     void open_settings();
     void open_persona_menu();
-    void open_clock();
-    void open_music();
-    void open_quote();
-    void open_avatar_chooser();
     void select_member(const std::string &member);
     void open_collection(const Item &item);
     void close_collection();

@@ -1379,6 +1379,12 @@ void HyggeShelfScreen::open_avatar_chooser() {
         }));
 }
 
+void HyggeShelfScreen::open_video_tab() {
+    collections_.clear();
+    tab_ = 0;
+    rebuild_list();
+}
+
 void HyggeShelfScreen::open_collection(const Item &item) {
     std::string response;
     const std::string path = "/playlist?id=" + item.id;

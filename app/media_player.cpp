@@ -4,6 +4,7 @@
  */
 
 #include "media_player.hpp"
+#include "voice/voice_actions.hpp"
 #include "voice/voice_service.hpp"
 #include "audio/audio_output.hpp"
 #include "eco_screen.hpp"
@@ -175,6 +176,7 @@ void app_entry() {
         ESP_LOGE(TAG, "no memory for the probe arena");
     }
     media_cache_register_harness();
+    voice_actions_register_harness();
     aac_bench_register();
     flac_bench_register();
     h264_bench_register();
