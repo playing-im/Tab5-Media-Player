@@ -938,6 +938,12 @@ that the task must yield at least one tick (`CONFIG_FREERTOS_HZ=100` makes
 `pdMS_TO_TICKS(1)` zero ticks, which starved the main task and produced the
 white screen at boot).
 
+Wake feedback: the 6 s command window is shown by blinking the shelf's
+top-right avatar image (600 ms toggle, 40% dim). Full-screen modes that hide
+the shelf toolbar (Music and Quote) show the same avatar card at the same
+top-right position while `voice_engine_status().state` is `listen`, and hide
+it again when the window ends (`app/voice/voice_wake_avatar.*`).
+
 Verification hooks (`CONFIG_HARNESS`): `voice` reports mic/engine status;
 `voicecmd <action>` injects a local action; `voicepcm begin|add <b64>|run
 [listen]` replays 16 kHz mono s16le PCM through the same wake → command

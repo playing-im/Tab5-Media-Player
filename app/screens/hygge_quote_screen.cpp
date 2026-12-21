@@ -141,10 +141,14 @@ void HyggeQuoteScreen::build() {
     lv_obj_set_style_text_font(voice_icon_, &icon_36, 0);
     lv_obj_set_style_text_color(voice_icon_, lv_color_hex(0xFBBF24), 0);
     lv_obj_set_hidden(voice_icon_, true);
+
+    wake_avatar_.create(root_);
+    wake_avatar_.refresh_theme(settings_shelf_dark(), settings_shelf_benben());
 }
 
 void HyggeQuoteScreen::onEnter() {
     offset_ = 0;
+    wake_avatar_.refresh_theme(settings_shelf_dark(), settings_shelf_benben());
     fetch(offset_);
 }
 
@@ -152,6 +156,7 @@ void HyggeQuoteScreen::onExit() {
     generation_.fetch_add(1);
     loading_ = false;
     stop_voice();
+    wake_avatar_.destroy();
 }
 
 void HyggeQuoteScreen::toggle_voice() {

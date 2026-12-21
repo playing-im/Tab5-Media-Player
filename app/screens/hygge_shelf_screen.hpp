@@ -90,6 +90,7 @@ private:
     static std::shared_ptr<LoadedShelf> fetch_shelf(const std::string &member);
     void schedule_health_check();
     void finish_health_check(bool healthy);
+    void update_voice_blink();
     static void health_task(void *arg);
     void schedule_quote_prefetch();
     static void quote_prefetch_task(void *arg);
@@ -155,6 +156,9 @@ private:
     lv_timer_t *reveal_timer_ = nullptr;
     lv_timer_t *error_hide_timer_ = nullptr;
     lv_timer_t *health_timer_ = nullptr;
+    lv_timer_t *voice_timer_ = nullptr;
+    bool voice_listening_ = false;
+    bool voice_blink_on_ = false;
     bool error_bubble_shown_ = false;
     bool health_checking_ = false;
     bool quote_prefetching_ = false;

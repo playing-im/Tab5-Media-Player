@@ -13,6 +13,7 @@
 #include "settings.hpp"
 #include "station_client.hpp"
 #include "ui_font.hpp"
+#include "voice/voice_engine.hpp"
 #include "wifi_manager.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -43,6 +44,8 @@ static constexpr uint32_t kErrorBubble = 0x44403C;
 static constexpr uint32_t kErrorBubbleTimeoutMs = 7000;
 static constexpr uint32_t kErrorBubbleFadeMs = 350;
 static constexpr uint32_t kHealthPollMs = 2000;
+static constexpr uint32_t kVoiceBlinkMs = 600;
+static constexpr lv_opa_t kVoiceBlinkDim = LV_OPA_40;
 static constexpr int kHealthTimeoutS = 2;
 static constexpr uint32_t kSky = 0x38BDF8;
 
@@ -450,8 +453,29 @@ void HyggeShelfScreen::onEnter() {
         }, kHealthPollMs, this);
         schedule_health_check();
     }
+    if (!voice_timer_) {
+        voice_timer_ = lv_timer_create([](lv_timer_t *timer) {
+            auto *self = static_cast<HyggeShelfScreen *>(lv_timer_get_user_data(timer));
+            self->update_voice_blink();
+        }, kVoiceBlinkMs, this);
+    }
     rebuild_list();
     schedule_quote_prefetch();
+}
+
+void HyggeShelfScreen::update_voice_blink() {
+    if (!avatar_image_) return;
+    const VoiceEngineStatus status = voice_engine_status();
+    const bool listening = std::strcmp(status.state, "listen") == 0;
+    if (listening != voice_listening_) {
+        voice_listening_ = listening;
+        voice_blink_on_ = false;
+        lv_obj_set_style_image_opa(avatar_image_, LV_OPA_COVER, 0);
+    }
+    if (!listening) return;
+    voice_blink_on_ = !voice_blink_on_;
+    lv_obj_set_style_image_opa(avatar_image_,
+                               voice_blink_on_ ? LV_OPA_COVER : kVoiceBlinkDim, 0);
 }
 
 void HyggeShelfScreen::onAppear() {
@@ -472,6 +496,13 @@ void HyggeShelfScreen::onExit() {
         lv_timer_delete(health_timer_);
         health_timer_ = nullptr;
     }
+    if (voice_timer_) {
+        lv_timer_delete(voice_timer_);
+        voice_timer_ = nullptr;
+    }
+    voice_listening_ = false;
+    voice_blink_on_ = false;
+    if (avatar_image_) lv_obj_set_style_image_opa(avatar_image_, LV_OPA_COVER, 0);
     if (retry_timer_) {
         lv_timer_delete(retry_timer_);
         retry_timer_ = nullptr;

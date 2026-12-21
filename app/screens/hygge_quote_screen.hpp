@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 #include "screen.hpp"
+#include "voice/voice_wake_avatar.hpp"
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -70,6 +71,7 @@ private:
     int32_t slot_h_ = 24;
     lv_obj_t *dash_ = nullptr;
     lv_obj_t *voice_icon_ = nullptr;
+    VoiceWakeAvatar wake_avatar_;
     int offset_ = 0;
     lv_point_t press_ = {};
     bool swiped_ = false;

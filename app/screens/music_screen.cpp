@@ -464,10 +464,13 @@ void MusicScreen::build() {
     lv_obj_set_size(loader_.root, LV_PCT(100), LV_PCT(100));
     lv_obj_set_floating(loader_.root, true);
     lv_obj_align(loader_.root, LV_ALIGN_CENTER, 0, 0);
+    wake_avatar_.create(root_);
+    wake_avatar_.refresh_theme(settings_shelf_dark(), settings_shelf_benben());
 }
 
 void MusicScreen::onEnter() {
     theme_ = settings_shelf_dark() ? "dark" : "light";
+    wake_avatar_.refresh_theme(settings_shelf_dark(), settings_shelf_benben());
     saved_volume_ = audio_output_volume();
     if (!state_timer_) {
         state_timer_ = lv_timer_create([](lv_timer_t *timer) {
@@ -511,6 +514,7 @@ void MusicScreen::onExit() {
     stop_audio();
     listening_loader_set_active(loader_, false);
     audio_output_apply_volume(saved_volume_);
+    wake_avatar_.destroy();
 }
 
 void MusicScreen::schedule_state() {

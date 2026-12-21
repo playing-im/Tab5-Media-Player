@@ -2,6 +2,7 @@
 #pragma once
 #include "screen.hpp"
 #include "listening_loader.hpp"
+#include "voice/voice_wake_avatar.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -122,6 +123,7 @@ private:
     lv_obj_t *image_ = nullptr;
     lv_obj_t *gesture_ = nullptr;
     ListeningLoader loader_;
+    VoiceWakeAvatar wake_avatar_;
     lv_obj_t *time_row_ = nullptr;
     lv_obj_t *progress_track_ = nullptr;
     lv_obj_t *progress_fill_ = nullptr;
