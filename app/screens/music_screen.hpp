@@ -87,6 +87,7 @@ private:
         std::string mode;
         std::string theme;
         int index = -1;
+        bool silent = false;
     };
 
     static void state_task(void *arg);
@@ -103,7 +104,7 @@ private:
     void apply_cover(std::shared_ptr<CoverImage> image, const std::string &key);
     void start_audio(const State &state);
     void stop_audio();
-    void send_control(const char *control, int index = -1);
+    void send_control(const char *control, int index = -1, bool silent = false);
     void update_progress();
     void set_status(const char *text);
 
@@ -132,6 +133,7 @@ private:
     lv_image_dsc_t dsc_ = {};
 
     State state_;
+    std::string control_message_;
     bool station_ok_ = false;
     bool have_state_ = false;
     std::string theme_ = "dark";

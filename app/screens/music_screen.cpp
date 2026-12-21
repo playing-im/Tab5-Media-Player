@@ -476,8 +476,10 @@ void MusicScreen::onEnter() {
         lv_timer_resume(progress_timer_);
     }
     // Opening Music never auto-plays: pause any lingering station playback,
-    // then let control_task poll state once the pause has landed.
-    send_control("pause");
+    // then let control_task poll state once the pause has landed. The pause
+    // is silent: a source that refuses it (Roon, not wired yet) must not
+    // shout at the user.
+    send_control("pause", -1, true);
 }
 
 void MusicScreen::onExit() {
@@ -594,8 +596,8 @@ void MusicScreen::apply_state(const State &state) {
     have_state_ = true;
     state_at_us_ = esp_timer_get_time();
     if (message_label_) {
-        lv_label_set_text(message_label_, "");
-        lv_obj_set_hidden(message_label_, true);
+        lv_label_set_text(message_label_, control_message_.c_str());
+        lv_obj_set_hidden(message_label_, control_message_.empty());
     }
 
     if (title_label_) lv_label_set_text(title_label_, state.title.c_str());
@@ -956,10 +958,10 @@ void MusicScreen::audio_task(void *arg) {
 #endif
 }
 
-void MusicScreen::send_control(const char *control, int index) {
+void MusicScreen::send_control(const char *control, int index, bool silent) {
     auto self = std::static_pointer_cast<MusicScreen>(shared_from_this());
     auto *context = new ControlTaskContext{
-        self, control ? control : "", "listening", theme_, index,
+        self, control ? control : "", "listening", theme_, index, silent,
     };
 #ifdef ESP_PLATFORM
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
@@ -979,6 +981,7 @@ void MusicScreen::control_task(void *arg) {
     const std::string mode = context->mode;
     const std::string theme = context->theme;
     const int index = context->index;
+    const bool silent = context->silent;
     delete context;
     std::string body = "{\"control\":\"" + control + "\",\"mode\":\"" + mode +
                        "\",\"theme\":\"" + theme + "\"";
@@ -987,19 +990,22 @@ void MusicScreen::control_task(void *arg) {
     std::string response;
     station::http_call("POST", "/music/control", body.c_str(), &response);
     const std::string state_body = json_object_field(response, "state");
+    const std::string error = silent ? std::string() : json_string(response, "error");
     lv_lock();
-    lv_async_call([weak, state_body] {
+    lv_async_call([weak, state_body, error] {
         if (auto self = weak.lock(); self && self->state_timer_) {
-            // The control response already carries the new state: apply it
-            // immediately and drop any in-flight poll that started earlier so
-            // stale progress can never land.
+            // The control response may already carry the new state: apply it
+            // immediately, drop any in-flight poll that started before the
+            // change, and always start a fresh poll — otherwise the dropped
+            // poll would leave state_fetching_ set and the screen would stop
+            // updating for good.
             self->state_serial_.fetch_add(1);
             self->state_fetching_.store(false);
             if (!state_body.empty()) {
                 self->finish_state(true, state_body);
-            } else {
-                self->schedule_state();
             }
+            self->control_message_ = error;
+            self->schedule_state();
         }
     });
     lv_unlock();
@@ -1053,6 +1059,7 @@ void MusicScreen::update_progress() {
 }
 
 void MusicScreen::set_status(const char *text) {
+    control_message_.clear();
     if (!message_label_) return;
     lv_label_set_text(message_label_, text ? text : "");
     lv_obj_set_hidden(message_label_, !text || !*text);
