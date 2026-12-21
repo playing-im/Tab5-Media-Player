@@ -162,6 +162,7 @@ private:
     lv_obj_t *settings_ = nullptr;
     lv_obj_t *title_label_ = nullptr;
     lv_obj_t *message_label_ = nullptr;
+    lv_obj_t *codec_icon_ = nullptr;
     lv_obj_t *detail_label_ = nullptr;
     WatchingLoader loader_;
     lv_timer_t *loader_hide_timer_ = nullptr;

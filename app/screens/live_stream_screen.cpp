@@ -238,6 +238,7 @@ void LiveStreamScreen::closeOverlay() {
     settings_ = nullptr;
     title_label_ = nullptr;
     message_label_ = nullptr;
+    codec_icon_ = nullptr;
     detail_label_ = nullptr;
 }
 
@@ -316,8 +317,19 @@ lv_obj_t *LiveStreamScreen::buildPanel(lv_obj_t *screen) {
 
 void LiveStreamScreen::buildBottomBar(lv_obj_t *parent) {
     lv_obj_set_style_pad_hor(parent, kBarPadding, 0);
+    /* The codec mark sits on the same left edge as the top bar's chevron
+     * (24 px in: the top bar reaches it with 8 bar pad + 8 button pad + 8
+     * label pad, the bottom bar with its 24 px bar pad), and the detail text
+     * on the same edge as the title: 24 px further right, after the 36 px
+     * glyph and the top bar's 16 px pad column. */
+    lv_obj_set_style_pad_column(parent, 24, 0);
     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(parent, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    codec_icon_ = lv_label_create(parent);
+    lv_obj_set_style_text_font(codec_icon_, &icon_36, 0);
+    lv_obj_set_style_text_color(codec_icon_, lv_color_white(), 0);
+    lv_label_set_text(codec_icon_, TABLER_PHOTO);
 
     detail_label_ = lv_label_create(parent);
     lv_obj_set_flex_grow(detail_label_, 1);
@@ -539,6 +551,10 @@ void LiveStreamScreen::showStartError(const std::string &message) {
 
 bool LiveStreamScreen::openStreamForCodec(bool h264) {
     h264_ = h264;
+    if (codec_icon_) {
+        /* Photo for JPEG frames, film for the interframe stream. */
+        lv_label_set_text(codec_icon_, h264 ? TABLER_MOVIE : TABLER_PHOTO);
+    }
     TrackInfo track;
     if (h264) {
         /* The host sends H.264 access units as length-prefixed (AVCC) NALs,
