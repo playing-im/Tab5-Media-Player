@@ -90,9 +90,17 @@ struct PackedYuvImage;
 std::shared_ptr<ImagePixels> image_from_packed_yuv(const PackedYuvImage &image, ImageSize box,
                                                    bool rgb888, ImageOrientation orientation);
 
+/* Upper bound on the JPEG bytes image_encode()/image_encode_into() can write
+   for a width x height picture (aligned for DMA cache operations). */
+std::size_t image_encode_bound(uint16_t width, uint16_t height);
 /* `store` gets the encoded bytes, which live only for the call. */
 bool image_encode(const ImagePixels &pixels,
                   const std::function<bool(const uint8_t *data, std::size_t size)> &store);
+/* Encodes straight into a caller-owned buffer of at least
+   image_encode_bound(width, height) bytes (64-byte aligned PSRAM on device);
+   no second full-size buffer is allocated. */
+bool image_encode_into(const ImagePixels &pixels, uint8_t *dst, std::size_t capacity,
+                       std::size_t *written);
 
 void image_codec_init();
 void image_codec_close();

@@ -9,7 +9,7 @@ file(GLOB_RECURSE APP_SRCS ${APP_GLOB_FLAGS}
 
 set(APP_REQUIRES bsp ui_framework harness image_framework media_framework vdec_common h264_dec mpeg2_dec usb_host airplay jpeg_decode_enhanced esp_timer wifi espressif__esp-sr)
 if(ESP_PLATFORM)
-    list(APPEND APP_REQUIRES esp_mm esp_driver_jpeg esp_driver_ppa esp_driver_dma hal nvs_flash espressif__esp-sr espressif__esp-tflite-micro micro_speech_features)
+    list(APPEND APP_REQUIRES esp_mm esp_driver_jpeg esp_driver_ppa esp_driver_dma esp_driver_i2c esp_driver_ledc hal nvs_flash espressif__esp-sr espressif__esp-tflite-micro espressif__esp_video micro_speech_features)
 endif()
 
 idf_component_register(

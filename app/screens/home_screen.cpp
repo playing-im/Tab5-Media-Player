@@ -13,6 +13,9 @@
 #include "screens/airplay_receiver_screen.hpp"
 #include "screens/live_stream_screen.hpp"
 #include "screens/video_input_screen.hpp"
+#ifdef ESP_PLATFORM
+#include "screens/camera_screen.hpp"
+#endif
 #include "screens/home/display_page.hpp"
 #include "screens/home/file_browser_page.hpp"
 #include "screens/home/grouped_list.hpp"
@@ -29,6 +32,10 @@ const HomeScreen::MenuItem HomeScreen::kMenu[] = {
      &HomeScreen::open_usb_drive},
     {MenuId::VideoInput, "Device", TABLER_VIDEO, &icon_36, "Video Input",
      &HomeScreen::open_video_input},
+#ifdef ESP_PLATFORM
+    {MenuId::Camera, "Device", TABLER_CAMERA, &icon_36, "Camera",
+     &HomeScreen::open_camera},
+#endif
     {MenuId::AirPlayReceiver, "Network", TABLER_CAST, &icon_36, "AirPlay Receiver",
      &HomeScreen::open_airplay_receiver},
     {MenuId::LiveStream, "Network", TABLER_VIDEO, &icon_36, "Live Stream",
@@ -290,6 +297,17 @@ std::shared_ptr<HomePage> HomeScreen::open_video_input() {
         selected_.reset();
     });
     screen_manager.push(std::make_shared<VideoInputScreen>(std::move(camera)));
+    return nullptr;
+}
+
+std::shared_ptr<HomePage> HomeScreen::open_camera() {
+#ifdef ESP_PLATFORM
+    navigate([this] {
+        stack_.clear();
+        selected_.reset();
+    });
+    screen_manager.push(std::make_shared<CameraScreen>());
+#endif
     return nullptr;
 }
 

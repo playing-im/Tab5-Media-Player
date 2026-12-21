@@ -54,3 +54,13 @@ CONFIG_LV_FONT_FMT_TXT_LARGE=y
 # ESP-SR English MultiNet7 command model (custom commands_en.txt in esp_sr/model/fst).
 CONFIG_SR_MN_EN_MULTINET7_QUANT=y
 CONFIG_ESP_SR_EXTERNAL_MODEL_PATH="../../../../esp_sr/model"
+
+# Onboard Tab5 camera (SC2356 uses the SC202CS driver) via esp_video CSI+ISP.
+CONFIG_CAMERA_SC202CS=y
+CONFIG_ESP_VIDEO_ENABLE_DVP_VIDEO_DEVICE=n
+CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y
+
+# MIPI-CSI driver needs at least two V4L2 capture buffers (backup-element
+# mode); CsiCamera keeps the persistent ISP allocation small by deinit-ing
+# esp_video when the last camera handle closes.
+CONFIG_ESP_VIDEO_DISABLE_MIPI_CSI_DRIVER_BACKUP_BUFFER=y

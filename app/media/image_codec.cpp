@@ -1066,6 +1066,10 @@ std::shared_ptr<ImagePixels> image_from_packed_yuv(const PackedYuvImage &image, 
     return pixels;
 }
 
+std::size_t image_encode_bound(uint16_t width, uint16_t height) {
+    return align_up((std::size_t)width * height + 8192);
+}
+
 #ifdef ESP_PLATFORM
 
 static jpeg_encoder_handle_t encoder() {
@@ -1082,15 +1086,13 @@ static jpeg_encoder_handle_t encoder() {
     return s_encoder;
 }
 
-bool image_encode(const ImagePixels &pixels,
-                  const std::function<bool(const uint8_t *data, std::size_t size)> &store) {
+bool image_encode_into(const ImagePixels &pixels, uint8_t *dst, std::size_t capacity,
+                       std::size_t *written) {
+    if (written) *written = 0;
+    if (!dst || capacity < image_encode_bound(pixels.width, pixels.height)) return false;
     CodecLock codec;
     jpeg_encoder_handle_t handle = encoder();
     if (!handle) return false;
-
-    const std::size_t capacity = align_up((std::size_t)pixels.width * pixels.height + 8192);
-    uint8_t *buffer = alloc_dma(capacity);
-    if (!buffer) return false;
 
     jpeg_encode_cfg_t cfg = {};
     cfg.width = pixels.width;
@@ -1103,21 +1105,38 @@ bool image_encode(const ImagePixels &pixels,
        encoder writes and land on top of its output. No sync afterwards: the
        driver invalidates the payload itself, and the header is written by the
        CPU, so invalidating it would throw the header away. */
-    esp_cache_msync(buffer, capacity,
+    esp_cache_msync(dst, capacity,
                     ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE);
-    uint32_t written = 0;
+    uint32_t produced = 0;
     const esp_err_t err = jpeg_encoder_process(handle, &cfg, pixels.data, (uint32_t)pixels.bytes,
-                                               buffer, (uint32_t)capacity, &written);
-    const bool stored = err == ESP_OK && written > 0 && store(buffer, written);
+                                               dst, (uint32_t)capacity, &produced);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "jpeg encode: %s", esp_err_to_name(err));
+        return false;
+    }
+    if (produced == 0) return false;
+    if (written) *written = produced;
+    return true;
+}
+
+bool image_encode(const ImagePixels &pixels,
+                  const std::function<bool(const uint8_t *data, std::size_t size)> &store) {
+    const std::size_t capacity = image_encode_bound(pixels.width, pixels.height);
+    uint8_t *buffer = alloc_dma(capacity);
+    if (!buffer) return false;
+    std::size_t written = 0;
+    const bool ok = image_encode_into(pixels, buffer, capacity, &written);
+    const bool stored = ok && store(buffer, written);
     heap_caps_free(buffer);
-    if (err != ESP_OK) ESP_LOGW(TAG, "jpeg encode: %s", esp_err_to_name(err));
     return stored;
 }
 
 #else
 
-bool image_encode(const ImagePixels &pixels,
-                  const std::function<bool(const uint8_t *data, std::size_t size)> &store) {
+bool image_encode_into(const ImagePixels &pixels, uint8_t *dst, std::size_t capacity,
+                       std::size_t *written) {
+    if (written) *written = 0;
+    if (!dst) return false;
     imgf_jpege_opts_t opts = {};
     opts.quality = kQuality;
     opts.subsample = IMGF_JPEG_SUBSAMPLE_420;
@@ -1128,18 +1147,28 @@ bool image_encode(const ImagePixels &pixels,
                                                 &opts, &err);
     if (!encoder) return false;
 
-    const std::size_t capacity = imgf_encoder_buffer_size(encoder);
-    auto *buffer = static_cast<uint8_t *>(heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM));
-    bool ok = buffer && imgf_encoder_bind_buffer(encoder, buffer, capacity) == IMGF_OK;
+    const std::size_t needed = imgf_encoder_buffer_size(encoder);
+    bool ok = capacity >= needed && imgf_encoder_bind_buffer(encoder, dst, needed) == IMGF_OK;
     for (uint16_t y = 0; ok && y < pixels.height; y++) {
         ok = imgf_encoder_push_row(encoder, pixels.data + (std::size_t)y * pixels.stride) == 1;
     }
-    std::size_t written = 0;
-    ok = ok && imgf_encoder_finish(encoder, &written) == IMGF_OK && written > 0;
+    std::size_t produced = 0;
+    ok = ok && imgf_encoder_finish(encoder, &produced) == IMGF_OK && produced > 0;
     imgf_encoder_destroy(encoder);
-    ok = ok && store(buffer, written);
-    heap_caps_free(buffer);
+    if (ok && written) *written = produced;
     return ok;
+}
+
+bool image_encode(const ImagePixels &pixels,
+                  const std::function<bool(const uint8_t *data, std::size_t size)> &store) {
+    const std::size_t capacity = image_encode_bound(pixels.width, pixels.height);
+    uint8_t *buffer = static_cast<uint8_t *>(heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM));
+    if (!buffer) return false;
+    std::size_t written = 0;
+    const bool ok = image_encode_into(pixels, buffer, capacity, &written);
+    const bool stored = ok && store(buffer, written);
+    heap_caps_free(buffer);
+    return stored;
 }
 
 #endif

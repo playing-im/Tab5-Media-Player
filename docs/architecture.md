@@ -950,3 +950,57 @@ resources 7 MB at `0x4a0000`, model 3 MB at `0xba0000`. The IDF build invokes
 esp-sr's `movemodel.py`, which packs the built-in `mn7_en` plus our `fst`
 commands into `build/srmodels/srmodels.bin`; `idf.py flash` writes app,
 resources and model in one pass.
+
+## Onboard MIPI-CSI camera (SC2356 / SC202CS driver)
+
+The Tab5's onboard 2 MP sensor sits on the internal I2C bus (`G31/G32`,
+shared with touch/expanders/audio) at SCCB address `0x36`; the BSP exposes
+the bus through `bsp_bus_get_i2c_handle(0)` (esp-devkit). M5Stack's docs call
+the part SC2356, but its chip ID reads `0xeb52` — the SC202CS driver in
+`esp_cam_sensor` is the matching one (`CONFIG_CAMERA_SC202CS=y`). `CAM_RST`
+(PI4IOE1 pin 6) is driven by `tab5.c` at boot; `CAM_MCLK` is a 24 MHz LEDC
+signal on `G36`. The DSI backlight owns LEDC timer0/channel0, so that BSP
+timer and the camera's timer1/channel1 are both pinned to `LEDC_USE_PLL_DIV_CLK`
+otherwise the second timer fails with a clock conflict.
+
+`app/camera/csi_camera.cpp` wraps `esp_video` 2.6.0 (`esp_video_init_with_flags`
+with `ISP | MIPI_CSI`) and exposes a V4L2 MMAP RGB565 stream at 1280×720 with
+two buffers (`app/idf_component.yml` adds the dependency; DVP is disabled and
+`CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y` runs the `esp_ipa` AE/AWB
+pipeline). ESP32-P4 silicon below rev 3.0 has no ISP black-level correction,
+so the sensor's raw pedestal shows as a pink cast; after init the driver clears
+the SC202CS black-level target registers `0x3907/0x3908` to zero (the M5Tab5
+BSP workaround). `esp_video` re-initializes the sensor each time, so the clear
+runs after every init.
+
+Two hardware/software facts drive the layout:
+
+- **Core 0 only.** `DW_GDMA` is a shared private interrupt group created by
+  the DSI display on core 0. Allocating another channel on core 1 fails with
+  `dw_gdma_install_channel_interrupt ... alloc interrupt failed`, so both the
+  preview task (`CameraScreen::capture_task`) and the snapshot task are pinned
+  to core 0.
+- **PSRAM budget.** The CSI driver's backup-element mode needs at least two
+  V4L2 buffers (`CONFIG_ESP_VIDEO_DISABLE_MIPI_CSI_DRIVER_BACKUP_BUFFER=y`),
+  which is 3.7 MB of PSRAM for 1280×720 RGB565. The ISP/sensor setup also
+  keeps ~3 MB PSRAM after the file is closed. `CsiCamera::close()` therefore
+  calls `esp_video_deinit_with_flags(ISP | MIPI_CSI)` when the last handle
+  closes, returning that memory for the shelf/player and for the next
+  capture. A snapshot encodes straight out of the dequeued MMAP frame via
+  `image_encode_into` into one ~930 KB PSRAM buffer — no 1.8 MB frame copy —
+  and releases the V4L2 buffer afterwards; the very first frames after
+  `STREAMON` are black, so `snapshot()` dequeues 45 warm-up frames before
+  encoding.
+
+Product entry: **Settings → Camera** (`HomeScreen`, device only) opens
+`CameraScreen`. `Video Input` stays the USB-UVC path; the two sit next to each
+other under Device and the onboard camera is available with or without a USB
+camera attached. The preview copies a 640×360 nearest-neighbor frame about
+4 times a second into one of two PSRAM buffers (copying/refreshing at full
+rate caused DSI FIFO underruns); `Snap` runs `CsiCamera::snapshot()` on the
+capture task, shows `Snapshot OK (N B)` for 2 s and pauses the preview. The
+harness covers the path without sound: `camera probe|scan|preview|stop|snap`
+(`camera snap` streams the JPEG as `#D <base64>` lines followed by
+`#END <bytes>`). Adding the camera menu icon changed `resources.bin`, so a
+device update must flash the resources partition (`0x4a0000`) as well as the
+app.
