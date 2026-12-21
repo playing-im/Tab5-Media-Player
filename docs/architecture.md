@@ -772,8 +772,8 @@ space-between: the clean 560×560 RGB565 `/music/cover` tile at the top (one
 key for playing and paused, top slightly below the first playlist card for
 optical alignment), a cover-width (560 px) progress block (bar + elapsed/total
 time beneath; hidden for the schedule resting poster), and a cover-width
-single-row title/artist block — both at body size, title left-aligned and bold
-(1 px text-outline stroke), artist right-aligned — followed by a cover-width
+single-row title/artist block — both at body size and bold (1 px text-outline
+stroke), title left-aligned, artist right-aligned — followed by a cover-width
 8 px progress bar and a separate elapsed/total time row, so the bar sits
 vertically centred between the title row and the time row. Opening the screen
 sends a `pause` control first, so lingering station playback never auto-plays

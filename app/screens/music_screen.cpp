@@ -348,6 +348,9 @@ void MusicScreen::build() {
     lv_obj_set_style_text_align(artist_label_, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_style_text_font(artist_label_, body_font(), 0);
     lv_obj_set_style_text_color(artist_label_, lv_color_hex(p.muted), 0);
+    lv_obj_set_style_text_outline_stroke_width(artist_label_, 1, 0);
+    lv_obj_set_style_text_outline_stroke_color(artist_label_, lv_color_hex(p.muted), 0);
+    lv_obj_set_style_text_outline_stroke_opa(artist_label_, LV_OPA_COVER, 0);
     lv_label_set_text(artist_label_, "");
     lv_obj_set_clickable(artist_label_, false);
 
