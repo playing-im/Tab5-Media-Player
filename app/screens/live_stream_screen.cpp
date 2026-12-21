@@ -541,10 +541,11 @@ bool LiveStreamScreen::openStreamForCodec(bool h264) {
     h264_ = h264;
     TrackInfo track;
     if (h264) {
-        /* The host copies the source's H.264 access units: Annex-B with the
-         * SPS/PPS in front of each unit, so no codec-private block is needed. */
+        /* The host sends H.264 access units as length-prefixed (AVCC) NALs,
+         * the same layout the local file playback feeds the decoder, with the
+         * SPS/PPS in front of each unit so no codec-private block is needed. */
         track.codec = CodecId::H264;
-        track.nal_length_size = 0;
+        track.nal_length_size = 4;
     } else {
         track.codec = CodecId::Mjpeg;
     }
