@@ -34,6 +34,8 @@ static constexpr uint16_t kStoryPosterHeight = 330;
 static constexpr uint32_t kAmber = 0xF59E0B;
 static constexpr uint32_t kStone200 = 0xE7E5E4;
 static constexpr uint32_t kErrorBubble = 0x44403C;
+static constexpr uint32_t kErrorBubbleTimeoutMs = 7000;
+static constexpr uint32_t kErrorBubbleFadeMs = 350;
 static constexpr uint32_t kSky = 0x38BDF8;
 
 static const lv_font_t *body_font() {
@@ -448,6 +450,11 @@ void HyggeShelfScreen::onExit() {
         lv_timer_delete(reveal_timer_);
         reveal_timer_ = nullptr;
     }
+    if (error_hide_timer_) {
+        lv_timer_delete(error_hide_timer_);
+        error_hide_timer_ = nullptr;
+    }
+    if (error_bubble_) lv_anim_delete(error_bubble_, nullptr);
 }
 
 bool HyggeShelfScreen::http_call(const char *method, const char *path, const char *body,
@@ -719,6 +726,34 @@ void HyggeShelfScreen::change_page(int delta) {
     rebuild_list();
 }
 
+void HyggeShelfScreen::fade_out_error_bubble() {
+    if (!error_bubble_ || !error_bubble_shown_) return;
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, error_bubble_);
+    lv_anim_set_values(&anim, LV_OPA_COVER, LV_OPA_TRANSP);
+    lv_anim_set_duration(&anim, kErrorBubbleFadeMs);
+    lv_anim_set_path_cb(&anim, lv_anim_path_ease_out);
+    lv_anim_set_exec_cb(&anim, [](void *obj, int32_t value) {
+        lv_obj_set_style_opa(static_cast<lv_obj_t *>(obj), static_cast<lv_opa_t>(value), 0);
+    });
+    lv_anim_set_user_data(&anim, this);
+    lv_anim_set_completed_cb(&anim, [](lv_anim_t *anim) {
+        auto *self = static_cast<HyggeShelfScreen *>(lv_anim_get_user_data(anim));
+        if (!self) return;
+        auto weak = std::static_pointer_cast<HyggeShelfScreen>(self->shared_from_this());
+        lv_async_call([weak] {
+            auto screen = weak;
+            if (!screen) return;
+            screen->error_bubble_shown_ = false;
+            screen->shown_error_.clear();
+            screen->status_.clear();
+            screen->rebuild_toolbar();
+        });
+    });
+    lv_anim_start(&anim);
+}
+
 void HyggeShelfScreen::rebuild_toolbar() {
     const Palette &p = palette();
     if (tabs_) lv_obj_set_hidden(tabs_, in_collection());
@@ -759,27 +794,57 @@ void HyggeShelfScreen::rebuild_toolbar() {
         lv_obj_set_style_text_color(status_label_, lv_color_hex(p.muted), 0);
     }
     if (error_label_ && error_bubble_) {
-        lv_label_set_text(error_label_, status_.c_str());
-        lv_obj_set_hidden(error_bubble_, !has_error);
-        lv_obj_set_style_text_color(error_label_, lv_color_hex(p.error), 0);
-        int32_t available = 760;
-        if (toolbar_) {
-            lv_obj_update_layout(toolbar_);
-            lv_area_t bar;
-            lv_obj_get_coords(toolbar_, &bar);
-            int32_t left_edge = bar.x1;
-            lv_obj_t *header = in_collection() ? playlist_header_ : tabs_;
-            if (header && !lv_obj_has_flag(header, LV_OBJ_FLAG_HIDDEN)) {
-                lv_area_t left;
-                lv_obj_get_coords(header, &left);
-                left_edge = left.x2;
+        if (!has_error) {
+            if (error_hide_timer_) {
+                lv_timer_delete(error_hide_timer_);
+                error_hide_timer_ = nullptr;
             }
-            const int32_t bubble_right = bar.x2 - 56 - 10;
-            available = bubble_right - left_edge - 12;
-            if (available < 160) available = 160;
+            if (error_bubble_shown_) lv_anim_delete(error_bubble_, nullptr);
+            error_bubble_shown_ = false;
+            shown_error_.clear();
+            lv_obj_set_style_opa(error_bubble_, LV_OPA_COVER, 0);
+            lv_obj_set_hidden(error_bubble_, true);
+        } else {
+            lv_label_set_text(error_label_, status_.c_str());
+            lv_obj_set_style_text_color(error_label_, lv_color_hex(p.error), 0);
+            int32_t available = 760;
+            if (toolbar_) {
+                lv_obj_update_layout(toolbar_);
+                lv_area_t bar;
+                lv_obj_get_coords(toolbar_, &bar);
+                int32_t left_edge = bar.x1;
+                lv_obj_t *header = in_collection() ? playlist_header_ : tabs_;
+                if (header && !lv_obj_has_flag(header, LV_OBJ_FLAG_HIDDEN)) {
+                    lv_area_t left;
+                    lv_obj_get_coords(header, &left);
+                    left_edge = left.x2;
+                }
+                const int32_t bubble_right = bar.x2 - 56 - 10;
+                available = bubble_right - left_edge - 12;
+                if (available < 160) available = 160;
+            }
+            lv_obj_set_style_max_width(error_bubble_, available, 0);
+            lv_obj_set_style_max_width(error_label_, available - 32, 0);
+            if (!error_bubble_shown_ || shown_error_ != status_) {
+                if (error_hide_timer_) {
+                    lv_timer_delete(error_hide_timer_);
+                    error_hide_timer_ = nullptr;
+                }
+                if (error_bubble_shown_) lv_anim_delete(error_bubble_, nullptr);
+                error_bubble_shown_ = true;
+                shown_error_ = status_;
+                lv_obj_set_style_opa(error_bubble_, LV_OPA_COVER, 0);
+                lv_obj_set_hidden(error_bubble_, false);
+                error_hide_timer_ = lv_timer_create([](lv_timer_t *timer) {
+                    auto *self = static_cast<HyggeShelfScreen *>(lv_timer_get_user_data(timer));
+                    self->error_hide_timer_ = nullptr;
+                    lv_timer_delete(timer);
+                    self->fade_out_error_bubble();
+                }, kErrorBubbleTimeoutMs, this);
+            } else {
+                lv_obj_set_hidden(error_bubble_, false);
+            }
         }
-        lv_obj_set_style_max_width(error_bubble_, available, 0);
-        lv_obj_set_style_max_width(error_label_, available - 32, 0);
     }
     const int count = page_count();
     int &page = current_page();

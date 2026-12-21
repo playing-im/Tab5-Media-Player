@@ -75,6 +75,7 @@ private:
     static void attach_poster(Item &item, uint16_t width, uint16_t height);
     void rebuild_list();
     void rebuild_toolbar();
+    void fade_out_error_bubble();
     void apply_theme();
     void toggle_theme();
     void select_tab(int tab);
@@ -134,4 +135,7 @@ private:
     WatchingLoader loader_;
     lv_timer_t *retry_timer_ = nullptr;
     lv_timer_t *reveal_timer_ = nullptr;
+    lv_timer_t *error_hide_timer_ = nullptr;
+    bool error_bubble_shown_ = false;
+    std::string shown_error_;
 };
