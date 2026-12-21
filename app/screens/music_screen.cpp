@@ -490,6 +490,7 @@ void MusicScreen::onEnter() {
     // leaving Roon playback alone.
     initial_state_handled_ = false;
     state_error_ = false;
+    entering_ = true;
     schedule_state();
     update_loader();
 }
@@ -1125,13 +1126,14 @@ void MusicScreen::fallback_to_default() {
 void MusicScreen::update_loader() {
     if (!loader_.root) return;
     bool loading = false;
-    if (!state_error_) {
-        if (!have_state_ || !station_ok_) {
+    if (entering_ && !state_error_) {
+        // The loader belongs to entering Music mode only: until the first
+        // state and its cover have landed. Track switches afterwards never
+        // bring it back.
+        if (!have_state_ || !station_ok_ || cover_fetching_.load()) {
             loading = true;
-        } else if (state_.source == "roon") {
-            loading = state_.state == "loading" || cover_fetching_.load();
-        } else if (state_.source == "listening") {
-            loading = state_.should_play && audio_active_.load() && !audio_started_.load();
+        } else {
+            entering_ = false;
         }
     }
     listening_loader_set_active(loader_, loading);
