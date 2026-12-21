@@ -58,6 +58,10 @@ private:
         std::string member;
     };
 
+    struct HealthTaskContext {
+        std::weak_ptr<HyggeShelfScreen> weak;
+    };
+
     struct Palette {
         uint32_t bg;
         uint32_t card;
@@ -72,6 +76,9 @@ private:
     void finish_loading(std::shared_ptr<LoadedShelf> result);
     static void load_task(void *arg);
     static std::shared_ptr<LoadedShelf> fetch_shelf(const std::string &member);
+    void schedule_health_check();
+    void finish_health_check(bool healthy);
+    static void health_task(void *arg);
     static void attach_poster(Item &item, uint16_t width, uint16_t height);
     void rebuild_list();
     void rebuild_toolbar();
@@ -97,7 +104,7 @@ private:
     std::vector<Item> &current_items();
     const std::vector<Item> &current_items() const;
     static bool http_call(const char *method, const char *path, const char *body,
-                          std::string *response);
+                          std::string *response, int timeout_s = 4);
 
     std::vector<Item> videos_;
     std::vector<Item> stories_;
@@ -136,6 +143,9 @@ private:
     lv_timer_t *retry_timer_ = nullptr;
     lv_timer_t *reveal_timer_ = nullptr;
     lv_timer_t *error_hide_timer_ = nullptr;
+    lv_timer_t *health_timer_ = nullptr;
     bool error_bubble_shown_ = false;
+    bool health_checking_ = false;
     std::string shown_error_;
+    std::string health_error_;
 };

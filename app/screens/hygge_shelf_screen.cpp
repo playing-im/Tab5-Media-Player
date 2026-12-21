@@ -36,7 +36,14 @@ static constexpr uint32_t kStone200 = 0xE7E5E4;
 static constexpr uint32_t kErrorBubble = 0x44403C;
 static constexpr uint32_t kErrorBubbleTimeoutMs = 7000;
 static constexpr uint32_t kErrorBubbleFadeMs = 350;
+static constexpr uint32_t kHealthPollMs = 2000;
+static constexpr int kHealthTimeoutS = 2;
 static constexpr uint32_t kSky = 0x38BDF8;
+
+static std::string station_unavailable_message() {
+    return "Station unavailable at " + std::string(kStationHost) + ":" +
+           std::to_string(kStationPort);
+}
 
 static const lv_font_t *body_font() {
     const lv_font_t *font = lv_widgets_font(LV_WIDGETS_FONT_BODY);
@@ -101,7 +108,7 @@ static int json_int(const std::string &object, const char *key, int fallback) {
 
 static std::string play_error(const std::string &response) {
     const std::string error = json_string(response, "error");
-    if (error.empty()) return "Station unavailable at 192.168.31.242:5090";
+    if (error.empty()) return station_unavailable_message();
     std::string lowered = error;
     for (char &c : lowered) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (lowered.find("sign in") != std::string::npos ||
@@ -429,6 +436,13 @@ void HyggeShelfScreen::toggle_theme() {
 
 void HyggeShelfScreen::onEnter() {
     if (!loaded_ && !loading_) start_loading();
+    if (!health_timer_) {
+        health_timer_ = lv_timer_create([](lv_timer_t *timer) {
+            auto *self = static_cast<HyggeShelfScreen *>(lv_timer_get_user_data(timer));
+            self->schedule_health_check();
+        }, kHealthPollMs, this);
+        schedule_health_check();
+    }
     rebuild_list();
 }
 
@@ -446,6 +460,10 @@ void HyggeShelfScreen::open_settings() {
 }
 
 void HyggeShelfScreen::onExit() {
+    if (health_timer_) {
+        lv_timer_delete(health_timer_);
+        health_timer_ = nullptr;
+    }
     if (retry_timer_) {
         lv_timer_delete(retry_timer_);
         retry_timer_ = nullptr;
@@ -462,10 +480,10 @@ void HyggeShelfScreen::onExit() {
 }
 
 bool HyggeShelfScreen::http_call(const char *method, const char *path, const char *body,
-                                 std::string *response) {
+                                 std::string *response, int timeout_s) {
     const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (fd < 0) return false;
-    timeval timeout = { 4, 0 };
+    timeval timeout = { timeout_s > 0 ? timeout_s : 4, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
     sockaddr_in address = {};
@@ -634,6 +652,74 @@ void HyggeShelfScreen::load_task(void *arg) {
 #endif
 }
 
+void HyggeShelfScreen::health_task(void *arg) {
+    auto *context = static_cast<HealthTaskContext *>(arg);
+    const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
+    delete context;
+    std::string response;
+    const bool answered = http_call("GET", "/health", nullptr, &response, kHealthTimeoutS);
+    const bool healthy =
+        answered && (response.find("\"ok\": true") != std::string::npos ||
+                     response.find("\"ok\":true") != std::string::npos);
+    lv_lock();
+    lv_async_call([weak, healthy] {
+        if (auto self = weak.lock()) self->finish_health_check(healthy);
+    });
+    lv_unlock();
+#ifdef ESP_PLATFORM
+    vTaskDeleteWithCaps(nullptr);
+#else
+    vTaskDelete(nullptr);
+#endif
+}
+
+void HyggeShelfScreen::schedule_health_check() {
+    if (health_checking_) return;
+    health_checking_ = true;
+    auto self = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
+    auto *context = new HealthTaskContext{ self };
+#ifdef ESP_PLATFORM
+    const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
+        health_task, "shelf_health", 12288, context, 1, nullptr, tskNO_AFFINITY,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    const BaseType_t created =
+        xTaskCreate(health_task, "shelf_health", 12288, context, 1, nullptr);
+#endif
+    if (created != pdPASS) {
+        delete context;
+        health_checking_ = false;
+    }
+}
+
+void HyggeShelfScreen::finish_health_check(bool healthy) {
+    health_checking_ = false;
+    if (!health_timer_) return;
+    if (healthy) {
+        if (health_error_.empty()) return;
+        health_error_.clear();
+        if (status_.rfind("Station unavailable", 0) == 0) status_.clear();
+        if (!loaded_ && !loading_) start_loading();
+        rebuild_toolbar();
+        return;
+    }
+    const std::string message = station_unavailable_message();
+    const bool changed = shown_error_ != message || !error_bubble_shown_;
+    health_error_ = message;
+    if (!loaded_) {
+        loading_ = false;
+        if (retry_timer_) {
+            lv_timer_delete(retry_timer_);
+            retry_timer_ = nullptr;
+        }
+        if (loader_.root) {
+            lv_obj_set_hidden(loader_.root, true);
+            watching_loader_set_active(loader_, false);
+        }
+    }
+    if (changed || !error_bubble_shown_) rebuild_toolbar();
+}
+
 void HyggeShelfScreen::start_loading() {
     if (loading_) return;
     loading_ = true;
@@ -788,13 +874,17 @@ void HyggeShelfScreen::rebuild_toolbar() {
                                         lv_color_hex(active ? p.accent_text : p.muted), 0);
         }
     }
-    const bool has_status = !status_.empty();
-    const bool loading = status_.rfind("Loading", 0) == 0 ||
-                         status_.rfind("Starting", 0) == 0;
-    const bool has_error = has_status && !loading;
+    const bool health_error = !health_error_.empty();
+    const std::string bubble_status = health_error ? health_error_ : status_;
+    const bool has_status = !status_.empty() || health_error;
+    const bool loading = !health_error && !status_.empty() &&
+                         (status_.rfind("Loading", 0) == 0 ||
+                          status_.rfind("Starting", 0) == 0);
+    const bool has_error = health_error || (has_status && !loading);
     if (status_label_) {
-        lv_label_set_text(status_label_, status_.c_str());
-        lv_obj_set_hidden(status_label_, !has_status || has_error);
+        const std::string center_text = (has_status && !has_error) ? status_ : std::string();
+        lv_label_set_text(status_label_, center_text.c_str());
+        lv_obj_set_hidden(status_label_, center_text.empty());
         lv_obj_set_style_text_color(status_label_, lv_color_hex(p.muted), 0);
     }
     if (error_label_ && error_bubble_) {
@@ -809,7 +899,7 @@ void HyggeShelfScreen::rebuild_toolbar() {
             lv_obj_set_style_opa(error_bubble_, LV_OPA_COVER, 0);
             lv_obj_set_hidden(error_bubble_, true);
         } else {
-            lv_label_set_text(error_label_, status_.c_str());
+            lv_label_set_text(error_label_, bubble_status.c_str());
             lv_obj_set_style_text_color(error_label_, lv_color_hex(p.error), 0);
             int32_t available = 760;
             if (toolbar_) {
@@ -829,22 +919,28 @@ void HyggeShelfScreen::rebuild_toolbar() {
             }
             lv_obj_set_style_max_width(error_bubble_, available, 0);
             lv_obj_set_style_max_width(error_label_, available - 32, 0);
-            if (!error_bubble_shown_ || shown_error_ != status_) {
+            if (health_error && error_hide_timer_) {
+                lv_timer_delete(error_hide_timer_);
+                error_hide_timer_ = nullptr;
+            }
+            if (!error_bubble_shown_ || shown_error_ != bubble_status) {
                 if (error_hide_timer_) {
                     lv_timer_delete(error_hide_timer_);
                     error_hide_timer_ = nullptr;
                 }
                 if (error_bubble_shown_) lv_anim_delete(error_bubble_, nullptr);
                 error_bubble_shown_ = true;
-                shown_error_ = status_;
+                shown_error_ = bubble_status;
                 lv_obj_set_style_opa(error_bubble_, LV_OPA_COVER, 0);
                 lv_obj_set_hidden(error_bubble_, false);
-                error_hide_timer_ = lv_timer_create([](lv_timer_t *timer) {
-                    auto *self = static_cast<HyggeShelfScreen *>(lv_timer_get_user_data(timer));
-                    self->error_hide_timer_ = nullptr;
-                    lv_timer_delete(timer);
-                    self->fade_out_error_bubble();
-                }, kErrorBubbleTimeoutMs, this);
+                if (!health_error) {
+                    error_hide_timer_ = lv_timer_create([](lv_timer_t *timer) {
+                        auto *self = static_cast<HyggeShelfScreen *>(lv_timer_get_user_data(timer));
+                        self->error_hide_timer_ = nullptr;
+                        lv_timer_delete(timer);
+                        self->fade_out_error_bubble();
+                    }, kErrorBubbleTimeoutMs, this);
+                }
             } else {
                 lv_obj_set_hidden(error_bubble_, false);
             }

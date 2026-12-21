@@ -133,13 +133,23 @@ inside the circle. Tapping the avatar toggles the active member profile
 (`hygge` ↔ `benben`): the avatar swaps between the Haji and Benben light/dark
 resources, the manifest reloads through the Watching.im loader, the collection
 stack clears and the first non-empty tab is selected (Benben opens his own
-Videos tab; his 10-series Local shelf is one tab away under the Infuse icon). While loading (or waiting on an unreachable station), a
+Videos tab; his 10-series Local shelf is one tab away under the Infuse icon). While loading, a
 full-screen `WatchingLoader` shows the Watching.im aperture animation
 (24 pre-rendered 120x120 frames under `app/resources/images/watching-mark-*.png`,
 played by `lv_animimg`), the "I'm Watching" brand line, a caption and an
 amber progress bar that fills left-to-right (capped while waiting) and
 completes to 100% before the shelf appears; it is destroyed when the shelf is
-ready so harness idle detection stays animation-free. The Settings button pushes
+ready so harness idle detection stays animation-free.
+
+A health timer polls `GET /health` in a short worker task every 2 s while the
+shelf is active. An unreachable station (`/health` must answer HTTP 200 with
+`ok: true` within 2 s) sets a persistent amber bubble immediately left of the
+avatar reading `Station unavailable at 192.168.31.242:5090`; on startup the
+loader is hidden instead of spinning forever, and the shelf content stays
+visible if it was already loaded. The bubble has no 7 s auto-hide while the
+station is down, and the next healthy probe clears it (calling `start_loading`
+if the shelf never loaded). Transient errors from play/list keep their 7 s
+bubble behaviour. The Settings button pushes
 the upstream Home screen in embedded mode (Wi-Fi/display/sound), with the
 top-left back button returning to the shelf. The Theme button toggles a
 persisted light/dark palette (`settings_shelf_dark`), using `hygge-bg.png` in
