@@ -1217,14 +1217,14 @@ void HyggeShelfScreen::open_persona_menu() {
             if (auto self = weak.lock()) self->open_clock();
         });
     } else {
-        row = lv_popover_row_create(pop, TABLER_MUSIC, &icon_36, "Music",
-                                    [weak](lv_event_t *) {
-            if (auto self = weak.lock()) self->open_music();
-        });
-        style_row(row);
         row = lv_popover_row_create(pop, TABLER_QUOTE, &icon_36, "Quote",
                                     [weak](lv_event_t *) {
             if (auto self = weak.lock()) self->open_quote();
+        });
+        style_row(row);
+        row = lv_popover_row_create(pop, TABLER_MUSIC, &icon_36, "Music",
+                                    [weak](lv_event_t *) {
+            if (auto self = weak.lock()) self->open_music();
         });
     }
     style_row(row);

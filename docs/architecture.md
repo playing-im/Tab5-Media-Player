@@ -752,7 +752,7 @@ The shelf toolbar keeps only the three media tabs on the left and one 56×56
 square avatar button on the right (same height/top and bottom alignment as the
 tabs). Tapping the avatar opens the persona popover over the avatar itself; its
 header is the persona's avatar image beside their name with a divider below,
-then Music + Quote (Hygge) or Clock (Benben), Theme (sun/moon icon only),
+then Quote + Music (Hygge) or Clock (Benben), Theme (sun/moon icon only),
 Settings (reuses the embedded `HomeScreen`) and Exit (avatar chooser, no
 divider above).
 
