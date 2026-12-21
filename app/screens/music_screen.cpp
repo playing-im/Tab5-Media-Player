@@ -35,7 +35,7 @@ struct Palette {
     uint32_t card;     // left pane background
     uint32_t card_bg;  // playlist card background
     uint32_t tile;     // number tile background
-    uint32_t text, muted, accent, border, track, selection;
+    uint32_t text, muted, accent, border, track, selection, selection_border;
 };
 
 const Palette &palette() {
@@ -44,11 +44,13 @@ const Palette &palette() {
     // outline and its ID text are black in light mode (amber in dark).
     static const Palette light = {
         0xFFFFFF, 0xD6D3D1, 0xFFFFFF, 0xD6D3D1,
-        0x1C1917, 0x57534E, 0xF59E0B, 0xD6D3D1, 0xD6D3D1, 0x1C1917,
+        0x1C1917, 0x57534E, 0xF59E0B, 0xD6D3D1, 0xD6D3D1,
+        0x1C1917, 0x44403C,
     };
     static const Palette dark = {
         0x1B1815, 0x2A241E, 0x1B1815, 0x2A241E,
-        0xF4EDE2, 0xBFB2A2, 0xF59E0B, 0x3D342B, 0x3A322A, 0xF59E0B,
+        0xF4EDE2, 0xBFB2A2, 0xF59E0B, 0x3D342B, 0x3A322A,
+        0xF59E0B, 0xF59E0B,
     };
     return settings_shelf_dark() ? dark : light;
 }
@@ -730,7 +732,7 @@ void MusicScreen::update_queue_selection() {
         const bool active = static_cast<int>(i) == state_.index;
         lv_obj_set_style_border_width(cards_[i], active ? 2 : 1, 0);
         lv_obj_set_style_border_color(
-            cards_[i], lv_color_hex(active ? p.selection : p.border), 0);
+            cards_[i], lv_color_hex(active ? p.selection_border : p.border), 0);
         if (i < card_icons_.size()) {
             lv_obj_set_style_text_color(
                 card_icons_[i], lv_color_hex(active ? p.selection : p.muted), 0);
