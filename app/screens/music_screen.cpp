@@ -871,7 +871,6 @@ void MusicScreen::start_audio(const State &state) {
     audio_stop_.store(false);
     const uint32_t gen = audio_generation_.fetch_add(1) + 1;
     audio_track_id_ = state.track_id;
-    audio_started_.store(false);
     audio_active_.store(true);
     update_loader();
     auto self = std::static_pointer_cast<MusicScreen>(shared_from_this());
@@ -923,12 +922,6 @@ void MusicScreen::audio_task(void *arg) {
         audio_output_apply_volume(volume);
         return true;
     };
-    bool waited_heard = false;
-    auto note_written = [&]() {
-        if (waited_heard) return;
-        waited_heard = true;
-        if (auto self = weak.lock()) self->audio_started_.store(true);
-    };
     auto emit = [&](const uint8_t *data, std::size_t len) -> bool {
         std::size_t i = 0;
         if (pending_len > 0) {
@@ -936,7 +929,6 @@ void MusicScreen::audio_task(void *arg) {
             if (pending_len == 4) {
                 if (audio_output_write(pending, 4) != ESP_OK) return false;
                 pending_len = 0;
-                note_written();
             }
         }
         const std::size_t aligned = ((len - i) / 4) * 4;
@@ -945,7 +937,6 @@ void MusicScreen::audio_task(void *arg) {
                 return false;
             }
             i += aligned;
-            note_written();
         }
         while (i < len && pending_len < 4) pending[pending_len++] = data[i++];
         return true;

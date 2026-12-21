@@ -151,7 +151,6 @@ private:
     bool initial_state_handled_ = false;
     bool state_error_ = false;
     bool entering_ = true;
-    std::atomic<bool> audio_started_{ false };
     std::string desired_cover_key_;
     std::string requested_cover_key_;
     std::string shown_cover_key_;
