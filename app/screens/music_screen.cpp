@@ -348,6 +348,7 @@ void MusicScreen::build() {
     lv_obj_set_style_bg_opa(progress_track_, LV_OPA_COVER, 0);
     lv_obj_set_clickable(progress_track_, false);
     lv_obj_set_scrollable(progress_track_, false);
+    lv_obj_set_style_translate_y(progress_track_, -6, 0);
     lv_obj_set_hidden(progress_track_, true);
     progress_fill_ = lv_obj_create(progress_track_);
     lv_obj_remove_style_all(progress_fill_);
