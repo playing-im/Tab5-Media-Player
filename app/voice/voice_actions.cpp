@@ -27,6 +27,8 @@ enum class ActionKind {
     Quote,
     Music,
     Video,
+    Local,
+    Reading,
     Exit,
     Control,
 };
@@ -47,6 +49,12 @@ const ActionDef kActions[] = {
     {"hifi", ActionKind::Music, nullptr},
     {"video", ActionKind::Video, nullptr},
     {"watching", ActionKind::Video, nullptr},
+    {"infuse", ActionKind::Local, nullptr},
+    {"local", ActionKind::Local, nullptr},
+    {"reading", ActionKind::Reading, nullptr},
+    {"stories", ActionKind::Reading, nullptr},
+    {"story", ActionKind::Reading, nullptr},
+    {"books", ActionKind::Reading, nullptr},
     {"exit", ActionKind::Exit, nullptr},
     {"play", ActionKind::Control, "play"},
     {"resume", ActionKind::Control, "play"},
@@ -129,6 +137,8 @@ void dispatch_ui(ActionKind kind) {
             case ActionKind::Quote: shelf->open_quote(); break;
             case ActionKind::Music: shelf->open_music(); break;
             case ActionKind::Video: shelf->open_video_tab(); break;
+            case ActionKind::Local: shelf->open_local_tab(); break;
+            case ActionKind::Reading: shelf->open_reading_tab(); break;
             default: break;
         }
     });

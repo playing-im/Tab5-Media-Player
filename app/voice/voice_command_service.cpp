@@ -41,6 +41,8 @@ const VoiceCommandDef kCommands[] = {
     {16, "volumeup"},    // LOUDER
     {17, "volumedown"},  // QUIETER
     {18, "stop"},        // STOP
+    {19, "local"},       // INFUSE / LOCAL (shelf Local tab)
+    {20, "reading"},     // READING / STORIES / STORY / BOOKS (shelf Stories tab)
 };
 
 const char *action_for_id(int id) {

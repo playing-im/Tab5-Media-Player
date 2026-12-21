@@ -1416,6 +1416,18 @@ void HyggeShelfScreen::open_video_tab() {
     rebuild_list();
 }
 
+void HyggeShelfScreen::open_local_tab() {
+    collections_.clear();
+    tab_ = 1;
+    rebuild_list();
+}
+
+void HyggeShelfScreen::open_reading_tab() {
+    collections_.clear();
+    tab_ = 2;
+    rebuild_list();
+}
+
 void HyggeShelfScreen::open_collection(const Item &item) {
     std::string response;
     const std::string path = "/playlist?id=" + item.id;

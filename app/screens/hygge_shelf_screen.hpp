@@ -23,6 +23,8 @@ public:
     void open_quote();
     void open_avatar_chooser();
     void open_video_tab();
+    void open_local_tab();
+    void open_reading_tab();
 
 private:
     struct Poster {
