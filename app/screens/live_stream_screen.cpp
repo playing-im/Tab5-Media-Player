@@ -222,6 +222,12 @@ void LiveStreamScreen::buildUi() {
     lv_obj_set_size(video, lv_pct(100), lv_pct(100));
     lv_obj_set_scrollable(video, false);
     lv_obj_add_event_fn(video, LV_EVENT_CLICKED, [this](lv_event_t *) {
+        ESP_LOGI(TAG, "video tap: state=%d paused=%d mode=%d", (int)state_.load(),
+                 (int)paused_.load(), (int)mode_);
+        if (state_.load() == StreamState::Playing) {
+            setPaused(!paused_.load());
+            return;
+        }
         requestMode(mode_ == UiMode::Hidden ? UiMode::Bars : UiMode::Hidden);
     });
 
@@ -321,6 +327,48 @@ void LiveStreamScreen::requestMode(UiMode mode) {
     });
 }
 
+void LiveStreamScreen::sendControl(bool pause) {
+    const int fd = client_fd_.load();
+    if (fd < 0) return;
+    live_stream::PacketHeader header;
+    header.kind = pause ? live_stream::PacketKind::StreamPause
+                        : live_stream::PacketKind::StreamResume;
+    header.sequence = control_sequence_.fetch_add(1);
+    uint8_t bytes[live_stream::kHeaderBytes] = {};
+    if (!live_stream::encode_header(header, bytes)) return;
+    std::size_t sent = 0;
+    while (sent < sizeof(bytes)) {
+        const ssize_t count = send(fd, bytes + sent, sizeof(bytes) - sent, 0);
+        if (count > 0) {
+            sent += static_cast<std::size_t>(count);
+            continue;
+        }
+        if (count < 0 && errno == EINTR) continue;
+        ESP_LOGW(TAG, "control send failed: %s", std::strerror(errno));
+        return;
+    }
+}
+
+void LiveStreamScreen::setPaused(bool paused) {
+    if (paused_.load() == paused) return;
+    if (paused) {
+        pause_started_us_ = esp_timer_get_time();
+        paused_.store(true);
+        requestMode(UiMode::Bars);
+        ESP_LOGI(TAG, "paused playback");
+        sendControl(true);
+    } else {
+        const int64_t now = esp_timer_get_time();
+        const int64_t paused_us = pause_started_us_ > 0 ? now - pause_started_us_ : 0;
+        if (paused_us > 0) paused_total_us_.fetch_add(paused_us);
+        pause_started_us_ = 0;
+        paused_.store(false);
+        ESP_LOGI(TAG, "resumed playback after %lld ms", (long long)(paused_us / 1000));
+        sendControl(false);
+    }
+    refresh();
+}
+
 void LiveStreamScreen::rotate(bsp_rotation_t rotation) {
     if (rotation == rotation_) return;
     rotation_ = rotation;
@@ -349,6 +397,10 @@ void LiveStreamScreen::onEnter() {
     rotation_ = ui_orientation_current();
     mode_ = UiMode::Bars;
     online_ = false;
+    paused_.store(false);
+    pause_started_us_ = 0;
+    paused_total_us_.store(0);
+    control_sequence_.store(0);
     ended_at_us_ = 0;
     last_pts_us_.store(0);
     state_.store(StreamState::Offline);
@@ -373,16 +425,15 @@ void LiveStreamScreen::onEnter() {
     }
     presenter_started_ = true;
 
-    TrackInfo track;
-    track.codec = CodecId::Mjpeg;
+    h264_ = false;
     std::string error;
-    if (!video_presenter_open_stream(track, &error, true)) {
+    if (!openStreamForCodec(false)) {
         video_presenter_end();
         presenter_started_ = false;
         closeOverlay();
         media_player_release_sram();
         sram_acquired_ = false;
-        showStartError(error);
+        showStartError(video_presenter_error());
         return;
     }
     player_close();
@@ -441,6 +492,23 @@ void LiveStreamScreen::showStartError(const std::string &message) {
         lv_modal_close(modal);
         back();
     });
+}
+
+bool LiveStreamScreen::openStreamForCodec(bool h264) {
+    h264_ = h264;
+    TrackInfo track;
+    if (h264) {
+        /* The host copies the source's H.264 access units: Annex-B with the
+         * SPS/PPS in front of each unit, so no codec-private block is needed. */
+        track.codec = CodecId::H264;
+        track.nal_length_size = 0;
+    } else {
+        track.codec = CodecId::Mjpeg;
+    }
+    std::string error;
+    const bool ok = video_presenter_open_stream(track, &error, !h264);
+    if (!ok) setError(error.empty() ? "video decoder unavailable" : error);
+    return ok;
 }
 
 int LiveStreamScreen::openListener(std::string *error) {
@@ -585,6 +653,9 @@ bool LiveStreamScreen::startStream(std::string *error) {
 void LiveStreamScreen::stopStream() {
     if (!stream_active_) return;
     stream_quit_.store(true);
+    paused_.store(false);
+    pause_started_us_ = 0;
+    paused_total_us_.store(0);
     generation_.fetch_add(1);
 
     const int listener = listener_fd_.exchange(-1);
@@ -711,6 +782,7 @@ void LiveStreamScreen::audioMain(void *arg) {
 
 void LiveStreamScreen::beginGeneration(StreamState state) {
     clock_.reset();
+    paused_total_us_.store(0);
     width_.store(0);
     height_.store(0);
     fps_.store(0);
@@ -840,14 +912,19 @@ bool LiveStreamScreen::serveClient(int fd) {
         }
 
         switch (header.kind) {
-        case live_stream::PacketKind::SessionStart:
+        case live_stream::PacketKind::SessionStart: {
             if (!discardPayload(header.payload_bytes)) return false;
             {
                 std::lock_guard<std::mutex> guard(stream_lock_);
                 stream_error_.clear();
             }
+            const bool h264 = (header.flags & live_stream::kSessionFlagH264) != 0;
+            if (presenter_started_ && h264 != h264_ && !openStreamForCodec(h264)) {
+                return true;
+            }
             beginGeneration(StreamState::Connecting);
             break;
+        }
         case live_stream::PacketKind::VideoMjpeg:
             if (!receiveVideo(header)) return false;
             break;
@@ -904,12 +981,14 @@ bool LiveStreamScreen::acquireSlot(int64_t due_us, int *slot) {
 
 bool LiveStreamScreen::receiveVideo(const live_stream::PacketHeader &header) {
     const int64_t due_us = clock_.due_us(header.pts_us, esp_timer_get_time());
-    if (header.payload_bytes > kSlotBytes || !header.width || !header.height ||
-        !MjpegRenderer::fits(header.width, header.height)) {
+    const bool fits = h264_
+        ? header.payload_bytes <= kSlotBytes
+        : header.width && header.height && MjpegRenderer::fits(header.width, header.height);
+    if (header.payload_bytes > kSlotBytes || !fits) {
         if (!discardPayload(header.payload_bytes)) return false;
         video_dropped_.fetch_add(1);
-        setError(header.payload_bytes > kSlotBytes ? "MJPEG frame exceeds the 512 KiB slot size"
-                                                   : "Unsupported MJPEG dimensions");
+        setError(header.payload_bytes > kSlotBytes ? "video frame exceeds the 512 KiB slot size"
+                                                   : "Unsupported video dimensions");
         return true;
     }
 
@@ -1020,6 +1099,15 @@ void LiveStreamScreen::audioLoop() {
     uint32_t stats_packets = 0;
     int64_t prebuffer_since_us = 0;
     while (!stream_quit_.load()) {
+        if (paused_.load()) {
+            if (opened) {
+                audio_output_close();
+                opened = false;
+            }
+            prebuffer_since_us = 0;
+            vTaskDelay(pdMS_TO_TICKS(kPumpWaitMs));
+            continue;
+        }
         if (!opened && !output_failed && audio_ready_) {
             const UBaseType_t queued = uxQueueMessagesWaiting(audio_ready_);
             const int64_t now = esp_timer_get_time();
@@ -1037,16 +1125,31 @@ void LiveStreamScreen::audioLoop() {
         }
         AudioPacket packet;
         if (xQueueReceive(audio_ready_, &packet, pdMS_TO_TICKS(kPumpWaitMs)) != pdTRUE) continue;
+        if (paused_.load()) {
+            if (opened) {
+                audio_output_close();
+                opened = false;
+            }
+            while (paused_.load() && !stream_quit_.load()) {
+                vTaskDelay(pdMS_TO_TICKS(kPumpWaitMs));
+            }
+            if (stream_quit_.load()) {
+                releaseAudioSlot(packet.slot);
+                break;
+            }
+            prebuffer_since_us = 0;
+        }
         Slot &slot = audio_slots_[packet.slot];
         if (packet.generation != generation_.load() || output_failed) {
             releaseAudioSlot(packet.slot);
             continue;
         }
 
+        const int64_t due_us = packet.due_us + paused_total_us_.load();
         if (!opened) {
             const int64_t now = esp_timer_get_time();
-            if (packet.due_us > now + 2000) {
-                vTaskDelay(pdMS_TO_TICKS((packet.due_us - now) / 1000));
+            if (due_us > now + 2000) {
+                vTaskDelay(pdMS_TO_TICKS((due_us - now) / 1000));
             }
             const esp_err_t err = audio_output_open(live_stream::kPcmSampleRate,
                                                     live_stream::kPcmBits,
@@ -1064,8 +1167,8 @@ void LiveStreamScreen::audioLoop() {
                      (unsigned)live_stream::kPcmBits);
         } else {
             const int64_t now = esp_timer_get_time();
-            if (packet.due_us > now + kAudioGapWakeUs) {
-                vTaskDelay(pdMS_TO_TICKS((packet.due_us - now) / 1000));
+            if (due_us > now + kAudioGapWakeUs) {
+                vTaskDelay(pdMS_TO_TICKS((due_us - now) / 1000));
             }
         }
 
@@ -1131,6 +1234,10 @@ void LiveStreamScreen::releaseAudioSlot(int slot) {
 
 void LiveStreamScreen::pumpLoop() {
     while (!stream_quit_.load()) {
+        if (paused_.load()) {
+            vTaskDelay(pdMS_TO_TICKS(kPumpWaitMs));
+            continue;
+        }
         Reset reset = {};
         bool have_reset = false;
         while (xQueueReceive(resets_, &reset, 0) == pdTRUE) have_reset = true;
@@ -1141,6 +1248,15 @@ void LiveStreamScreen::pumpLoop() {
 
         VideoPacket packet;
         if (xQueueReceive(ready_, &packet, pdMS_TO_TICKS(kPumpWaitMs)) != pdTRUE) continue;
+        if (paused_.load()) {
+            while (paused_.load() && !stream_quit_.load()) {
+                vTaskDelay(pdMS_TO_TICKS(kPumpWaitMs));
+            }
+            if (stream_quit_.load()) {
+                releaseSlot(packet.slot);
+                break;
+            }
+        }
         slots_[packet.slot].state.store(SlotState::Pump);
         if (packet.generation != generation_.load()) {
             releaseSlot(packet.slot);
@@ -1149,8 +1265,9 @@ void LiveStreamScreen::pumpLoop() {
 
         Slot &slot = slots_[packet.slot];
         slot.state.store(SlotState::Presented);
+        const int64_t due_us = packet.due_us + paused_total_us_.load();
         if (!video_presenter_submit(slot.data, packet.len, releaseFrame, &slot, true,
-                                    packet.due_us)) {
+                                    due_us)) {
             releaseSlot(packet.slot);
         }
     }
@@ -1203,7 +1320,7 @@ void LiveStreamScreen::tick() {
     }
     if (eco_screen::is_screen_off()) return;
     refresh();
-    if (mode_ != UiMode::Bars || state_.load() != StreamState::Playing) return;
+    if (mode_ != UiMode::Bars || state_.load() != StreamState::Playing || paused_.load()) return;
     if (lv_display_get_inactive_time(nullptr) < kAutoHideMs) return;
     setMode(UiMode::Hidden);
 }
@@ -1314,6 +1431,8 @@ void LiveStreamScreen::refresh() {
     media_format_time(elapsed, sizeof(elapsed), last_pts_us_.load() / 1000000);
     if (stream_state == StreamState::Ended) {
         std::snprintf(detail, sizeof(detail), "Finished %s", elapsed);
+    } else if (playing && paused_.load()) {
+        std::snprintf(detail, sizeof(detail), "Paused %s", elapsed);
     } else if (playing && width_.load()) {
         const float actual_fps = video_presenter_fps();
         const uint32_t fps = fps_.load();

@@ -67,6 +67,7 @@ private:
     };
 
     bool openOverlay();
+    bool openStreamForCodec(bool h264);
     void closeOverlay();
     void buildUi();
     void buildTopBar(lv_obj_t *parent);
@@ -75,6 +76,8 @@ private:
     void rotate(bsp_rotation_t rotation);
     void setMode(UiMode mode);
     void requestMode(UiMode mode);
+    void setPaused(bool paused);
+    void sendControl(bool paused);
     VideoInsets insets() const;
     void tick();
     void refresh();
@@ -134,6 +137,10 @@ private:
     std::atomic<int64_t> last_pts_us_{ 0 };
     int64_t ended_at_us_ = 0;
     std::atomic<StreamState> state_{ StreamState::Offline };
+    std::atomic<bool> paused_{ false };
+    int64_t pause_started_us_ = 0;
+    std::atomic<int64_t> paused_total_us_{ 0 };
+    std::atomic<uint32_t> control_sequence_{ 0 };
     bool stream_active_ = false;
     bool rx_started_ = false;
     bool pump_started_ = false;
@@ -143,6 +150,7 @@ private:
 
     bool online_ = false;
     bool presenter_started_ = false;
+    bool h264_ = false;
     bool sram_acquired_ = false;
     UiMode mode_ = UiMode::Bars;
     bsp_rotation_t rotation_ = BSP_ROTATION_0;

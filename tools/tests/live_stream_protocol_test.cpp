@@ -42,6 +42,16 @@ static void test_header() {
 
     bytes[2] = 'X';
     assert(!live_stream::parse_header(bytes, &header));
+
+    PacketHeader out = {};
+    out.kind = PacketKind::StreamPause;
+    out.sequence = 7;
+    uint8_t encoded[live_stream::kHeaderBytes] = {};
+    assert(live_stream::encode_header(out, encoded));
+    PacketHeader roundtrip;
+    assert(live_stream::parse_header(encoded, &roundtrip));
+    assert(roundtrip.kind == PacketKind::StreamPause);
+    assert(roundtrip.sequence == 7);
 }
 
 static void test_clock() {
@@ -76,6 +86,8 @@ int main() {
     static_assert(static_cast<uint8_t>(PacketKind::AudioPcmS16le) == 3);
     static_assert(static_cast<uint8_t>(PacketKind::SessionEnd) == 4);
     static_assert(static_cast<uint8_t>(PacketKind::SessionError) == 5);
+    static_assert(static_cast<uint8_t>(PacketKind::StreamPause) == 6);
+    static_assert(static_cast<uint8_t>(PacketKind::StreamResume) == 7);
     static_assert(live_stream::kPcmSampleRate == 48000);
     static_assert(live_stream::kPcmChannels == 2);
     static_assert(live_stream::kPcmBits == 16);

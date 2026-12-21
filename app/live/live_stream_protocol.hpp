@@ -18,12 +18,18 @@ inline constexpr uint32_t kPcmSampleRate = 48000;
 inline constexpr uint8_t kPcmChannels = 2;
 inline constexpr uint8_t kPcmBits = 16;
 
+/* Session-start flag: video packets carry H.264 access units (Annex-B) on
+ * the same packet kind, instead of MJPEG frames. */
+inline constexpr uint8_t kSessionFlagH264 = 1;
+
 enum class PacketKind : uint8_t {
     SessionStart = 1,
     VideoMjpeg = 2,
     AudioPcmS16le = 3,
     SessionEnd = 4,
     SessionError = 5,
+    StreamPause = 6,
+    StreamResume = 7,
 };
 
 struct PacketHeader {
@@ -39,6 +45,7 @@ struct PacketHeader {
 };
 
 bool parse_header(const uint8_t *bytes, PacketHeader *header);
+bool encode_header(const PacketHeader &header, uint8_t *bytes);
 
 inline int64_t saturating_add(int64_t a, int64_t b) {
     if (b > 0 && a > std::numeric_limits<int64_t>::max() - b) {
