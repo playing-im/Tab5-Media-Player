@@ -112,6 +112,7 @@ private:
     lv_obj_t *header_label_ = nullptr;
     lv_obj_t *list_ = nullptr;
     std::vector<lv_obj_t *> cards_;
+    std::vector<lv_obj_t *> card_icons_;
     std::string shown_queue_;
     int scrolled_index_ = -2;
 

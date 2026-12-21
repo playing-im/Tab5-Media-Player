@@ -724,9 +724,13 @@ void MusicScreen::rebuild_queue() {
     if (signature == shown_queue_) return;
     shown_queue_ = signature;
     cards_.clear();
+    card_icons_.clear();
     lv_obj_clean(list_);
     const Palette &p = palette();
     const int card_width = kListWidth - 48;
+    constexpr int kIconBox = 48;
+    constexpr int kIconGap = 14;
+    const int text_width = card_width - 32 - kIconBox - kIconGap - 4;
     for (std::size_t i = 0; i < state_.queue.size(); i++) {
         const Track &track = state_.queue[i];
         lv_obj_t *card = lv_obj_create(list_);
@@ -740,21 +744,49 @@ void MusicScreen::rebuild_queue() {
         lv_obj_set_style_border_opa(card, LV_OPA_COVER, 0);
         lv_obj_set_style_pad_hor(card, 16, 0);
         lv_obj_set_style_pad_ver(card, 12, 0);
-        lv_obj_set_style_pad_row(card, 4, 0);
+        lv_obj_set_style_pad_column(card, kIconGap, 0);
         lv_obj_set_style_bg_opa(card, LV_OPA_20, LV_STATE_PRESSED);
-        lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(card, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
-                              LV_FLEX_ALIGN_START);
+        lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
         lv_obj_set_scrollable(card, false);
-        lv_obj_t *title = lv_label_create(card);
-        lv_obj_set_width(title, card_width - 34);
+        lv_obj_t *icon_box = lv_obj_create(card);
+        lv_obj_remove_style_all(icon_box);
+        lv_obj_set_size(icon_box, kIconBox, kIconBox);
+        lv_obj_set_style_radius(icon_box, 12, 0);
+        lv_obj_set_style_bg_color(icon_box, lv_color_hex(p.card), 0);
+        lv_obj_set_style_bg_opa(icon_box, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(icon_box, 1, 0);
+        lv_obj_set_style_border_color(icon_box, lv_color_hex(p.border), 0);
+        lv_obj_set_style_border_opa(icon_box, LV_OPA_COVER, 0);
+        lv_obj_set_flex_flow(icon_box, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(icon_box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_clickable(icon_box, false);
+        lv_obj_set_scrollable(icon_box, false);
+        lv_obj_t *icon = lv_label_create(icon_box);
+        lv_obj_set_style_text_font(icon, &icon_28, 0);
+        lv_obj_set_style_text_color(icon, lv_color_hex(p.muted), 0);
+        lv_label_set_text(icon, TABLER_MUSIC);
+        lv_obj_set_clickable(icon, false);
+        lv_obj_t *text_col = lv_obj_create(card);
+        lv_obj_remove_style_all(text_col);
+        lv_obj_set_size(text_col, text_width, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(text_col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(text_col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+                              LV_FLEX_ALIGN_START);
+        lv_obj_set_style_pad_row(text_col, 2, 0);
+        lv_obj_set_clickable(text_col, false);
+        lv_obj_set_scrollable(text_col, false);
+        lv_obj_t *title = lv_label_create(text_col);
+        lv_obj_set_width(title, text_width);
         lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_style_text_font(title, body_font(), 0);
         lv_obj_set_style_text_color(title, lv_color_hex(p.text), 0);
         lv_label_set_text(title, track.title.c_str());
         lv_obj_set_clickable(title, false);
-        lv_obj_t *artist = lv_label_create(card);
-        lv_obj_set_width(artist, card_width - 34);
+        lv_obj_t *artist = lv_label_create(text_col);
+        lv_obj_set_width(artist, text_width);
         lv_label_set_long_mode(artist, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_style_text_font(artist, body_font(), 0);
         lv_obj_set_style_text_color(artist, lv_color_hex(p.muted), 0);
@@ -764,6 +796,7 @@ void MusicScreen::rebuild_queue() {
             send_control("select", static_cast<int>(i));
         });
         cards_.push_back(card);
+        card_icons_.push_back(icon);
     }
     scrolled_index_ = -2;
 }
@@ -776,6 +809,10 @@ void MusicScreen::update_queue_selection() {
         lv_obj_set_style_border_width(cards_[i], active ? 2 : 1, 0);
         lv_obj_set_style_border_color(
             cards_[i], lv_color_hex(active ? p.accent : p.border), 0);
+        if (i < card_icons_.size()) {
+            lv_obj_set_style_text_color(
+                card_icons_[i], lv_color_hex(active ? p.accent : p.muted), 0);
+        }
     }
     if (state_.index >= 0 && static_cast<std::size_t>(state_.index) < cards_.size() &&
         state_.index != scrolled_index_) {

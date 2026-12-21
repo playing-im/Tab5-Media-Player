@@ -760,8 +760,8 @@ divider above).
 
 The Hygge persona's **Music** row pushes `MusicScreen` (no idle takeover in
 v1). The screen is a two-pane 1280×720 surface. The left 440 px pane is the
-opaque `queue` playlist: scrollable track cards (title + artist), the current
-`index` outlined in amber; tapping a card sends `select` with its index and
+opaque `queue` playlist: scrollable track cards (rounded music-icon tile + title + artist), the
+current `index` outlined in amber with its icon tinted; tapping a card sends `select` with its index and
 the list scrolls the active card into view. The right pane stacks, with
 space-between: the clean 300×300 RGB565 `/music/cover` tile at the top (one
 key for playing and paused), a progress bar with elapsed/total time (hidden
