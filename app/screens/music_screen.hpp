@@ -27,7 +27,7 @@ private:
     static constexpr int kRightWidth = kWidth - kListWidth;
     static constexpr int kRightPad = 80;
     static constexpr int kRightContent = kRightWidth - 2 * kRightPad;
-    static constexpr int kCoverSize = 300;
+    static constexpr int kCoverSize = 380;
     static constexpr size_t kCoverBytes = (size_t)kCoverSize * kCoverSize * 2;
 
     struct State {
@@ -105,7 +105,6 @@ private:
     void send_control(const char *control, int index = -1);
     void update_progress();
     void update_play_icon();
-    void update_volume_label();
     void set_status(const char *text);
 
     lv_obj_t *list_panel_ = nullptr;
@@ -126,11 +125,8 @@ private:
     lv_obj_t *time_duration_ = nullptr;
     lv_obj_t *title_label_ = nullptr;
     lv_obj_t *artist_label_ = nullptr;
-    lv_obj_t *source_label_ = nullptr;
-    lv_obj_t *window_label_ = nullptr;
     lv_obj_t *message_label_ = nullptr;
     lv_obj_t *play_icon_ = nullptr;
-    lv_obj_t *volume_label_ = nullptr;
     lv_timer_t *state_timer_ = nullptr;
     lv_timer_t *progress_timer_ = nullptr;
 

@@ -461,70 +461,16 @@ void MusicScreen::build() {
         send_control("next");
     });
 
-    lv_obj_t *aux = lv_obj_create(panel);
-    lv_obj_remove_style_all(aux);
-    lv_obj_set_size(aux, kRightContent, 64);
-    lv_obj_set_flex_flow(aux, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(aux, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(aux, false);
-    lv_obj_set_clickable(aux, false);
-    lv_obj_t *meta = lv_obj_create(aux);
-    lv_obj_remove_style_all(meta);
-    lv_obj_set_size(meta, 440, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(meta, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(meta, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_row(meta, 2, 0);
-    lv_obj_set_scrollable(meta, false);
-    lv_obj_set_clickable(meta, false);
-    source_label_ = lv_label_create(meta);
-    lv_obj_set_width(source_label_, 440);
-    lv_label_set_long_mode(source_label_, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(source_label_, body_font(), 0);
-    lv_obj_set_style_text_color(source_label_, lv_color_hex(p.muted), 0);
-    lv_label_set_text(source_label_, "Music");
-    lv_obj_set_clickable(source_label_, false);
-    window_label_ = lv_label_create(meta);
-    lv_obj_set_width(window_label_, 440);
-    lv_label_set_long_mode(window_label_, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(window_label_, body_font(), 0);
-    lv_obj_set_style_text_color(window_label_, lv_color_hex(p.muted), 0);
-    lv_label_set_text(window_label_, "");
-    lv_obj_set_clickable(window_label_, false);
-    lv_obj_set_hidden(window_label_, true);
-    message_label_ = lv_label_create(meta);
-    lv_obj_set_width(message_label_, 440);
+    message_label_ = lv_label_create(root_);
+    lv_obj_set_width(message_label_, kRightContent);
     lv_label_set_long_mode(message_label_, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_pos(message_label_, kListWidth + kRightPad, kHeight - 46);
+    lv_obj_set_style_text_align(message_label_, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(message_label_, body_font(), 0);
     lv_obj_set_style_text_color(message_label_, lv_color_hex(p.accent), 0);
-    lv_label_set_text(message_label_, "Loading music...");
+    lv_label_set_text(message_label_, "");
     lv_obj_set_clickable(message_label_, false);
-
-    lv_obj_t *volume_row = lv_obj_create(aux);
-    lv_obj_remove_style_all(volume_row);
-    lv_obj_set_size(volume_row, 220, 56);
-    lv_obj_set_flex_flow(volume_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(volume_row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(volume_row, false);
-    lv_obj_set_clickable(volume_row, false);
-    lv_obj_t *down = media_icon_button(volume_row, 52, &icon_36, TABLER_VOLUME_2,
-                                       lv_color_hex(p.muted));
-    lv_obj_add_event_fn(down, LV_EVENT_CLICKED, [this](lv_event_t *) {
-        send_control("volumedown");
-    });
-    volume_label_ = lv_label_create(volume_row);
-    lv_obj_set_width(volume_label_, 104);
-    lv_obj_set_style_text_align(volume_label_, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_font(volume_label_, body_font(), 0);
-    lv_obj_set_style_text_color(volume_label_, lv_color_hex(p.muted), 0);
-    lv_label_set_text(volume_label_, "60");
-    lv_obj_set_clickable(volume_label_, false);
-    lv_obj_t *up = media_icon_button(volume_row, 52, &icon_36, TABLER_VOLUME,
-                                     lv_color_hex(p.muted));
-    lv_obj_add_event_fn(up, LV_EVENT_CLICKED, [this](lv_event_t *) {
-        send_control("volumeup");
-    });
+    lv_obj_set_hidden(message_label_, true);
 }
 
 void MusicScreen::onEnter() {
@@ -651,34 +597,12 @@ void MusicScreen::apply_state(const State &state) {
     have_state_ = true;
     state_at_us_ = esp_timer_get_time();
 
-    if (source_label_) {
-        const std::string label = state.source_label.empty() ? "Music" : state.source_label;
-        lv_label_set_text(source_label_, label.c_str());
-    }
     if (title_label_) lv_label_set_text(title_label_, state.title.c_str());
     if (artist_label_) lv_label_set_text(artist_label_, state.artist.c_str());
     if (header_label_) {
         lv_label_set_text(header_label_, "Playlist");
     }
-    const std::string message = state.message;
-    if (message_label_) {
-        lv_label_set_text(message_label_, message.c_str());
-        lv_obj_set_hidden(message_label_, message.empty());
-    }
-    if (window_label_) {
-        std::string window_text;
-        if (message.empty() && !state.window_playlist.empty() && state.source == "schedule") {
-            window_text = state.window_playlist;
-            if (state.window_track_count > 0) {
-                window_text += " · " + std::to_string(state.window_track_count) + " tracks";
-            }
-        }
-        lv_label_set_text(window_label_, window_text.c_str());
-        lv_obj_set_hidden(window_label_, window_text.empty());
-    }
-
     update_play_icon();
-    update_volume_label();
     audio_output_apply_volume(state.volume);
 
     const bool paused = state.state == "paused" && !state.cover_paused_key.empty();
@@ -1054,16 +978,8 @@ void MusicScreen::update_play_icon() {
     lv_label_set_text(play_icon_, playing ? TABLER_PLAYER_PAUSE : TABLER_PLAYER_PLAY);
 }
 
-void MusicScreen::update_volume_label() {
-    if (!volume_label_) return;
-    char text[16];
-    std::snprintf(text, sizeof(text), "%d", state_.volume);
-    lv_label_set_text(volume_label_, text);
-}
-
 void MusicScreen::set_status(const char *text) {
     if (!message_label_) return;
     lv_label_set_text(message_label_, text ? text : "");
     lv_obj_set_hidden(message_label_, !text || !*text);
-    if (window_label_) lv_obj_set_hidden(window_label_, true);
 }
