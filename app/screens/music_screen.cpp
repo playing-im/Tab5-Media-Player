@@ -52,7 +52,7 @@ const Palette &palette() {
     static const Palette dark = {
         0x1B1815, 0x2A241E, 0x1B1815, 0x2A241E,
         0xF4EDE2, 0xBFB2A2, 0xF59E0B, 0x3D342B, 0x3A322A,
-        0xF59E0B, 0xD6D3D1,
+        0xF59E0B, 0x57534E,
     };
     return settings_shelf_dark() ? dark : light;
 }
