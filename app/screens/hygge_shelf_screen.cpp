@@ -34,6 +34,9 @@ static constexpr uint16_t kStoryPosterWidth = 220;
 static constexpr uint16_t kStoryPosterHeight = 330;
 static constexpr uint32_t kAmber = 0xF59E0B;
 static constexpr uint32_t kStone200 = 0xE7E5E4;
+static constexpr uint32_t kStone300 = 0xD6D3D1;
+static constexpr uint32_t kStone600 = 0x57534E;
+static constexpr uint32_t kStone900 = 0x1C1917;
 static constexpr uint32_t kErrorBubble = 0x44403C;
 static constexpr uint32_t kErrorBubbleTimeoutMs = 7000;
 static constexpr uint32_t kErrorBubbleFadeMs = 350;
@@ -161,13 +164,13 @@ static std::vector<std::string> json_objects(const std::string &body, const char
 
 const HyggeShelfScreen::Palette &HyggeShelfScreen::palette() const {
     static const Palette light_hygge = {
-        0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, kAmber, 0x1E1B16, kStone200,
+        kStone300, 0xFFFFFF, kStone900, kStone600, kAmber, kStone900, kStone200,
     };
     static const Palette dark_hygge = {
         0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, kAmber, 0x1E1B16, kStone200,
     };
     static const Palette light_benben = {
-        0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, kSky, 0x1E1B16, kStone200,
+        kStone300, 0xFFFFFF, kStone900, kStone600, kSky, kStone900, kStone200,
     };
     static const Palette dark_benben = {
         0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, kSky, 0x1E1B16, kStone200,

@@ -31,18 +31,23 @@ constexpr int kCardHeight = 92;
 constexpr std::size_t kAudioPrebufferBytes = 48000 * 4 * 3 / 10;
 
 struct Palette {
-    uint32_t bg, card, text, muted, accent, border, track;
+    uint32_t bg;       // right pane / root background
+    uint32_t card;     // left pane background
+    uint32_t card_bg;  // playlist card background
+    uint32_t tile;     // number tile background
+    uint32_t text, muted, accent, border, track;
 };
 
 const Palette &palette() {
-    // Light theme uses the Tailwind stone scale: stone-300 page background
-    // so the white cards and left pane stay clearly distinct, stone-400
-    // borders/track, stone-900/600 text.
+    // Light: stone-300 left pane with white cards and stone-300 ID tiles;
+    // white right pane with stone-300 progress track.
     static const Palette light = {
-        0xD6D3D1, 0xFFFFFF, 0x1C1917, 0x57534E, 0xF59E0B, 0xA8A29E, 0xA8A29E,
+        0xFFFFFF, 0xD6D3D1, 0xFFFFFF, 0xD6D3D1,
+        0x1C1917, 0x57534E, 0xF59E0B, 0xD6D3D1, 0xD6D3D1,
     };
     static const Palette dark = {
-        0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, 0xF59E0B, 0x3D342B, 0x3A322A,
+        0x1B1815, 0x2A241E, 0x1B1815, 0x2A241E,
+        0xF4EDE2, 0xBFB2A2, 0xF59E0B, 0x3D342B, 0x3A322A,
     };
     return settings_shelf_dark() ? dark : light;
 }
@@ -645,7 +650,7 @@ void MusicScreen::rebuild_queue() {
         lv_obj_remove_style_all(card);
         lv_obj_set_size(card, card_width, kCardHeight);
         lv_obj_set_style_radius(card, 16, 0);
-        lv_obj_set_style_bg_color(card, lv_color_hex(p.bg), 0);
+        lv_obj_set_style_bg_color(card, lv_color_hex(p.card_bg), 0);
         lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(card, 1, 0);
         lv_obj_set_style_border_color(card, lv_color_hex(p.border), 0);
@@ -662,7 +667,7 @@ void MusicScreen::rebuild_queue() {
         lv_obj_remove_style_all(icon_box);
         lv_obj_set_size(icon_box, kIconBox, kIconBox);
         lv_obj_set_style_radius(icon_box, 12, 0);
-        lv_obj_set_style_bg_color(icon_box, lv_color_hex(p.card), 0);
+        lv_obj_set_style_bg_color(icon_box, lv_color_hex(p.tile), 0);
         lv_obj_set_style_bg_opa(icon_box, LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(icon_box, 1, 0);
         lv_obj_set_style_border_color(icon_box, lv_color_hex(p.border), 0);

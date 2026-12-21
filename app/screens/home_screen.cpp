@@ -51,7 +51,7 @@ void HomeScreen::build() {
     lv_obj_set_flex_flow(root_, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_all(root_, 0, 0);
     lv_obj_set_style_pad_column(root_, 0, 0);
-    menu_pane_ = pane_create(root_, lv_color_hex(0xeeeeee));
+    menu_pane_ = pane_create(root_, lv_color_hex(0xD6D3D1));
     build_menu();
     separator_ = lv_ver_separator_create(root_);
     page_pane_ = pane_create(root_, lv_color_white());
@@ -208,7 +208,7 @@ void HomeScreen::update_menu_rows() {
 void HomeScreen::build_page() {
     navigation_ = nullptr;
     if (stack_.empty()) {
-        lv_obj_set_style_bg_color(page_pane_, lv_color_hex(0xeeeeee), 0);
+        lv_obj_set_style_bg_color(page_pane_, lv_color_hex(0xD6D3D1), 0);
         return;
     }
     lv_obj_set_style_bg_color(page_pane_, lv_color_white(), 0);

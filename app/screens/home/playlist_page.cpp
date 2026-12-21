@@ -25,7 +25,7 @@ static constexpr int32_t kTrackThumbSide = 56;
 static constexpr ImageSize kTrackThumbBox = { kTrackThumbSide, kTrackThumbSide };
 static constexpr int32_t kWideRowHeight = 132;
 static constexpr ImageSize kWideThumbBox = { 192, 108 };
-static constexpr uint32_t kWideThumbColor = 0xeeeeee;
+static constexpr uint32_t kWideThumbColor = 0xD6D3D1;
 
 static PlaylistPage *s_visible;
 

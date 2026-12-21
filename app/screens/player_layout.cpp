@@ -23,7 +23,7 @@ static constexpr int32_t kSegmentInset = 14;
 static constexpr int32_t kDividerHeight = 28;
 static constexpr int32_t kArtworkRadius = 24;
 static constexpr uint32_t kSegmentIconColor = 0x707070;
-static constexpr uint32_t kPaneColor = 0xeeeeee;
+static constexpr uint32_t kPaneColor = 0xD6D3D1;
 static constexpr int32_t kMarqueePauseMs = 2000;
 
 static constexpr lv_anim_t marquee_template() {

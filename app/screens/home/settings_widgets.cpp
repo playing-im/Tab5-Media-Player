@@ -18,7 +18,7 @@ static constexpr uint32_t kSegmentTrackColor = 0xe0e0e0;
 static constexpr uint32_t kSegmentActiveColor = 0x2196f3;
 
 void lv_setting_page_style(lv_obj_t *contents, const SettingColors *colors) {
-    lv_obj_set_style_bg_color(contents, lv_color_hex(colors ? colors->page_bg : 0xeeeeee), 0);
+    lv_obj_set_style_bg_color(contents, lv_color_hex(colors ? colors->page_bg : 0xD6D3D1), 0);
     lv_obj_set_style_bg_opa(contents, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_all(contents, kPadding, 0);
     lv_obj_set_style_pad_row(contents, kRowGap, 0);

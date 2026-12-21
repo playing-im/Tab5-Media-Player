@@ -28,7 +28,7 @@ struct Palette {
     uint32_t bg, card, text, muted, accent;
 };
 const Palette &palette() {
-    static const Palette light = { 0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, 0x8C8C94 };
+    static const Palette light = { 0xD6D3D1, 0xFFFFFF, 0x1C1917, 0x57534E, 0x78716C };
     static const Palette dark = { 0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, 0xFBBF24 };
     return settings_shelf_dark() ? dark : light;
 }

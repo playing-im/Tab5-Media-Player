@@ -12,10 +12,10 @@
 #include <string>
 
 inline constexpr uint32_t kPlayerForegroundColor = 0x101010;
-inline constexpr uint32_t kPlayerTrackColor = 0xd0d0d0;
-inline constexpr uint32_t kPlayerArtworkColor = 0xdcdcdc;
-inline constexpr uint32_t kPlayerArtworkIconColor = 0x9e9e9e;
-inline constexpr uint32_t kPlayerSubtitleColor = 0x707070;
+inline constexpr uint32_t kPlayerTrackColor = 0xA8A29E;
+inline constexpr uint32_t kPlayerArtworkColor = 0xD6D3D1;
+inline constexpr uint32_t kPlayerArtworkIconColor = 0x78716C;
+inline constexpr uint32_t kPlayerSubtitleColor = 0x57534E;
 inline constexpr int32_t kPlayerPad = 24;
 inline constexpr int32_t kPlayerIconButton = 72;
 inline constexpr int32_t kPlayerArtworkSide = 552;
