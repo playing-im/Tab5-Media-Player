@@ -305,6 +305,14 @@
       "glyph": [
         "0123456789:"
       ]
+    },
+    "agdasima_labels": {
+      "size": 32,
+      "bpp": 4,
+      "font": "fonts/Agdasima-Bold.ttf",
+      "glyph": [
+        "Zhipu KimnMax"
+      ]
     }
   }
 }

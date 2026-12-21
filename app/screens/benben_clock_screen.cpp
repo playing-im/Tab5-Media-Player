@@ -39,8 +39,12 @@ const lv_font_t *body_font() {
     return font ? font : &lv_font_montserrat_24;
 }
 
-// The clock's face: Agdasima Bold, the digits only.
+// The clock's face: Agdasima Bold, the digits and the colon.
 const lv_font_t *clock_font() { return &agdasima_clock; }
+
+// The labels under the token bars wear the same personality face, at a
+// size that fits under a bar.
+const lv_font_t *label_font() { return &agdasima_labels; }
 
 // The top bar's height and the token row's box, in panel pixels.
 constexpr int kTopBarHeight = 72;
@@ -48,7 +52,20 @@ constexpr int kUsageHeight = 74;
 constexpr int kUsageBottom = 34;   // the row's bottom above the panel's edge
 constexpr int kBarHeight = 14;
 constexpr int kBarGap = 36;        // the air between two bars
-constexpr int kDotGap = 24;        // the air between the digits and the dot
+constexpr int kNameGap = 10;       // the air between a bar and its name
+constexpr int kColonGap = 40;      // the air between the digits and the colon
+
+// The ':' glyph's two ink blobs, as fractions of its ink box. Agdasima's
+// colon is two SQUARES: the upper one sits at 15% of the box's height, the
+// lower one at 85%, and each is as wide as the box. The P4X does the same —
+// it reads the two squares off the glyph and paints circles where they were
+// (the squares read as squares on the panel).
+constexpr float kColonBlobTop = 0.148f;
+constexpr float kColonBlobBottom = 0.848f;
+constexpr float kColonBlobHeight = 0.30f;
+// A circle as wide as the square it replaces looks smaller — a square is all
+// corners — so the diameter is the square's side times this.
+constexpr float kColonDotFill = 1.05f;
 
 // The cell every digit sits in: as wide as the widest digit, so a '1' does
 // not make the clock narrower than a '0' and the token row under it does not
@@ -65,12 +82,16 @@ int clock_cell_width(const lv_font_t *font) {
 }
 
 // One glyph's ink, as LVGL reports it: where its box starts, how wide it is,
-// and where its vertical centre sits inside the line box.
+// and where its vertical centre sits against the baseline.
 struct GlyphInk {
     int advance = 0;
     int left = 0;
     int right = 0;
-    int center = 0;
+    int center = 0;    // the ink's centre against the baseline (negative: above)
+    int baseline = 0;  // the baseline, from the line box's top
+    int box_w = 0;
+    int box_h = 0;
+    int ofs_y = 0;
 };
 
 GlyphInk glyph_ink(const lv_font_t *font, char c) {
@@ -80,20 +101,15 @@ GlyphInk glyph_ink(const lv_font_t *font, char c) {
     ink.advance = static_cast<int>(dsc.adv_w);
     ink.left = static_cast<int>(dsc.ofs_x);
     ink.right = static_cast<int>(dsc.ofs_x) + static_cast<int>(dsc.box_w);
+    ink.box_w = static_cast<int>(dsc.box_w);
+    ink.box_h = static_cast<int>(dsc.box_h);
+    ink.ofs_y = static_cast<int>(dsc.ofs_y);
     // The baseline sits `line_height - base_line` below the line box's top.
     // LVGL's ofs_y is the ink box's BOTTOM edge against the baseline, so the
     // box hangs `box_h + ofs_y` above it.
-    const int baseline = static_cast<int>(font->line_height) - static_cast<int>(font->base_line);
-    ink.center = baseline - (static_cast<int>(dsc.box_h) + static_cast<int>(dsc.ofs_y)) / 2;
+    ink.baseline = static_cast<int>(font->line_height) - static_cast<int>(font->base_line);
+    ink.center = -(ink.box_h + ink.ofs_y) / 2;
     return ink;
-}
-
-// The dot's size: a round mark in the clock's own weight, about a sixth of
-// the digit's height (the P4X's colon dots carry the same proportion).
-int clock_dot_size(const lv_font_t *font) {
-    lv_font_glyph_dsc_t dsc{};
-    if (!lv_font_get_glyph_dsc(font, &dsc, '0', 0)) return 8;
-    return std::max(8, static_cast<int>(dsc.box_h) * 15 / 100);
 }
 
 std::string json_string(const std::string &object, const char *key) {
@@ -179,11 +195,22 @@ void BenbenClockScreen::build() {
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(bar, 0, 0);
     lv_obj_set_style_pad_all(bar, 0, 0);
-    media_top_bar_build(bar, "Clock", [] { screen_manager.pop(); }, nullptr);
+    const MediaTopBar top = media_top_bar_build(bar, "Clock", [] { screen_manager.pop(); }, nullptr);
 
-    // The four digits, one per cell, and the dot between the hour and the
-    // minute. The clock is drawn from cells, not from one string, so the
-    // colon can be a dot that blinks in place.
+    // The speaker, while the token usage is being spoken. It sits in the
+    // bar's right end, on the same line as the back chevron.
+    voice_icon_ = lv_label_create(bar);
+    lv_obj_set_clickable(voice_icon_, false);
+    lv_obj_set_style_pad_all(voice_icon_, 8, 0);
+    lv_label_set_text(voice_icon_, TABLER_VOLUME_2);
+    lv_obj_set_style_text_font(voice_icon_, &icon_36, 0);
+    lv_obj_set_style_text_color(voice_icon_, lv_color_hex(p.accent), 0);
+    lv_obj_set_hidden(voice_icon_, true);
+    media_top_bar_fit_title(bar, top.title);
+
+    // The four digits, one per cell, and the colon's two dots between the
+    // hour and the minute. The clock is drawn from cells, not from one
+    // string, so the colon can be a pair of dots that blinks in place.
     for (int i = 0; i < 4; i++) {
         lv_obj_t *label = lv_label_create(root_);
         lv_label_set_text(label, "");
@@ -193,16 +220,20 @@ void BenbenClockScreen::build() {
         digit_label_[i] = label;
     }
 
-    dot_ = lv_obj_create(root_);
-    lv_obj_remove_style_all(dot_);
-    lv_obj_set_style_bg_color(dot_, lv_color_hex(p.accent), 0);
-    lv_obj_set_style_bg_opa(dot_, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(dot_, 0, 0);
-    lv_obj_set_style_pad_all(dot_, 0, 0);
-    lv_obj_set_clickable(dot_, false);
-    lv_obj_set_hidden(dot_, true);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *dot = lv_obj_create(root_);
+        lv_obj_remove_style_all(dot);
+        lv_obj_set_style_bg_color(dot, lv_color_hex(p.accent), 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(dot, 0, 0);
+        lv_obj_set_style_pad_all(dot, 0, 0);
+        lv_obj_set_clickable(dot, false);
+        lv_obj_set_hidden(dot, true);
+        dot_[i] = dot;
+    }
 
-    // The token row: one column per provider, the bar under its name.
+    // The token row: one column per provider, the bar with its name under
+    // it.
     usage_ = lv_container_create(root_);
     lv_obj_set_style_bg_opa(usage_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(usage_, 0, 0);
@@ -218,7 +249,7 @@ void BenbenClockScreen::build() {
         lv_obj_set_scrollable(col, false);
         lv_obj_t *label = lv_label_create(col);
         lv_label_set_text(label, kNames[i]);
-        lv_obj_set_style_text_font(label, body_font(), 0);
+        lv_obj_set_style_text_font(label, label_font(), 0);
         lv_obj_set_style_text_color(label, lv_color_hex(p.muted), 0);
         lv_obj_set_clickable(label, false);
         bar_name_[i] = label;
@@ -240,16 +271,6 @@ void BenbenClockScreen::build() {
         lv_obj_set_scrollable(bar_fill_[i], false);
         lv_obj_set_clickable(bar_fill_[i], false);
     }
-
-    // The speaker, while the token usage is being spoken.
-    voice_icon_ = lv_label_create(root_);
-    lv_obj_set_clickable(voice_icon_, false);
-    lv_obj_set_size(voice_icon_, 36, 36);
-    lv_obj_set_style_text_align(voice_icon_, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(voice_icon_, TABLER_VOLUME_2);
-    lv_obj_set_style_text_font(voice_icon_, &icon_36, 0);
-    lv_obj_set_style_text_color(voice_icon_, lv_color_hex(p.accent), 0);
-    lv_obj_set_hidden(voice_icon_, true);
 
     // The gesture layer: a tap asks for the token usage in words, a swipe
     // down leaves the clock for the videos behind it.
@@ -415,11 +436,14 @@ void BenbenClockScreen::update_time() {
     for (int i = 0; i < 4; i++) {
         lv_obj_set_hidden(digit_label_[i], !known);
     }
-    // The dot blinks on the wall clock: lit for a second, dark for a second
-    // (the P4X's colon — one second per state change, not a fast flicker).
+    // The colon blinks on the wall clock: lit for a second, dark for a
+    // second (the P4X's colon — one second per state change, not a fast
+    // flicker).
     const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
     const bool lit = ((now_ms / 1000) & 1) == 0;
-    if (dot_) lv_obj_set_hidden(dot_, !known || !lit);
+    for (int i = 0; i < 2; i++) {
+        if (dot_[i]) lv_obj_set_hidden(dot_[i], !known || !lit);
+    }
 }
 
 void BenbenClockScreen::layout_clock() {
@@ -429,41 +453,48 @@ void BenbenClockScreen::layout_clock() {
     const int panel_h = lv_obj_get_height(root_);
 
     const int cell = clock_cell_width(font);
-    const int dot_size = clock_dot_size(font);
-    const int total = 4 * cell + dot_size + 2 * kDotGap;
+    const GlyphInk colon = glyph_ink(font, ':');
+    const int colon_cell = colon.advance;
+    const int total = 4 * cell + colon_cell + 2 * kColonGap;
     const int x0 = (panel_w - total) / 2;
     const int line_height = static_cast<int>(font->line_height);
     const int usage_top = panel_h - kUsageBottom - kUsageHeight;
     const int top = kTopBarHeight + (usage_top - kTopBarHeight - line_height) / 2;
 
-    // The four cells: two for the hour, the dot, two for the minute.
+    // The four cells: two for the hour, the colon, two for the minute.
+    const int colon_x = x0 + 2 * cell + kColonGap;
     const int cell_x[4] = {
         x0,
         x0 + cell,
-        x0 + 2 * cell + kDotGap + dot_size,
-        x0 + 3 * cell + 2 * kDotGap + dot_size,
+        colon_x + colon_cell + kColonGap,
+        colon_x + colon_cell + kColonGap + cell,
     };
     int ink_left = x0;
     int ink_right = x0 + total;
-    int ink_center = 0;
     for (int i = 0; i < 4; i++) {
         const GlyphInk ink = glyph_ink(font, digits_[i]);
         const int dx = cell_x[i] + (cell - ink.advance) / 2;
         lv_obj_set_pos(digit_label_[i], dx, top);
-        if (i == 0) {
-            ink_left = dx + ink.left;
-            ink_center = ink.center;
-        }
+        if (i == 0) ink_left = dx + ink.left;
         if (i == 3) ink_right = dx + ink.right;
     }
-    // The dot, centred on the digits' ink.
-    if (dot_) {
-        lv_obj_set_size(dot_, dot_size, dot_size);
-        lv_obj_set_style_radius(dot_, dot_size / 2, 0);
-        lv_obj_set_pos(dot_, x0 + 2 * cell + kDotGap, top + ink_center - dot_size / 2);
-    }
-    if (voice_icon_) {
-        lv_obj_set_pos(voice_icon_, panel_w - 56, kTopBarHeight + 12);
+
+    // The colon's two dots, where the ':' glyph's two squares were, and
+    // centred on the digits' ink: the glyph's box is lifted until its middle
+    // sits on the digits' middle (the P4X moves its colon the same way).
+    const GlyphInk digits = glyph_ink(font, '0');
+    const int digits_center = top + digits.baseline + digits.center;
+    const int colon_baseline = digits_center - colon.center;
+    const int colon_box_top = colon_baseline - colon.box_h - colon.ofs_y;
+    const int dot_size = std::max(8, static_cast<int>(colon.box_h * kColonBlobHeight * kColonDotFill));
+    const int dot_x = colon_x + colon.left + colon.box_w / 2 - dot_size / 2;
+    const float blobs[2] = { kColonBlobTop, kColonBlobBottom };
+    for (int i = 0; i < 2; i++) {
+        if (!dot_[i]) continue;
+        lv_obj_set_size(dot_[i], dot_size, dot_size);
+        lv_obj_set_style_radius(dot_[i], dot_size / 2, 0);
+        const int y = colon_box_top + static_cast<int>(blobs[i] * colon.box_h) - dot_size / 2;
+        lv_obj_set_pos(dot_[i], dot_x, y);
     }
 
     // The token row: the first bar starts where the hour's ink starts, the
@@ -487,9 +518,10 @@ void BenbenClockScreen::layout_clock() {
         }
         lv_obj_set_pos(col, x, 0);
         lv_obj_set_size(col, bar_width_ > 0 ? bar_width_ : 1, kUsageHeight);
-        lv_obj_align(bar_name_[i], LV_ALIGN_TOP_MID, 0, 0);
+        // The bar on top, its name under it.
         lv_obj_set_size(bar_track_[i], bar_width_ > 0 ? bar_width_ : 1, kBarHeight);
-        lv_obj_align(bar_track_[i], LV_ALIGN_BOTTOM_MID, 0, 0);
+        lv_obj_align(bar_track_[i], LV_ALIGN_TOP_MID, 0, 0);
+        lv_obj_align(bar_name_[i], LV_ALIGN_TOP_MID, 0, kBarHeight + kNameGap);
     }
     update_bars();
 }

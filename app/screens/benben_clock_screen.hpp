@@ -41,7 +41,7 @@ private:
     void update_voice_indicator();
 
     lv_obj_t *digit_label_[4] = {};
-    lv_obj_t *dot_ = nullptr;
+    lv_obj_t *dot_[2] = {};
     lv_obj_t *gesture_ = nullptr;
     lv_obj_t *voice_icon_ = nullptr;
     lv_obj_t *usage_ = nullptr;

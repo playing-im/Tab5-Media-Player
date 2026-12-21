@@ -95,12 +95,6 @@ WatchingLoader watching_loader_create(lv_obj_t *parent, uint32_t bg, uint32_t fg
     lv_obj_set_style_text_font(loader.brand, lv_widgets_resolved_font(LV_WIDGETS_FONT_TITLE), 0);
     lv_obj_set_style_text_color(loader.brand, lv_color_hex(fg), 0);
 
-    loader.caption = lv_label_create(loader.root);
-    lv_label_set_text(loader.caption, "Loading...");
-    lv_obj_set_style_text_font(loader.caption, lv_widgets_resolved_font(LV_WIDGETS_FONT_BODY), 0);
-    lv_obj_set_style_text_color(loader.caption, lv_color_hex(muted), 0);
-    lv_obj_set_style_margin_bottom(loader.caption, 12, 0);
-
     loader.track = lv_obj_create(loader.root);
     lv_obj_set_size(loader.track, kTrackWidth, kTrackHeight);
     lv_obj_set_style_bg_color(loader.track, lv_color_hex(muted), 0);
@@ -121,6 +115,16 @@ WatchingLoader watching_loader_create(lv_obj_t *parent, uint32_t bg, uint32_t fg
     lv_obj_set_scrollable(loader.fill, false);
     lv_obj_set_clickable(loader.fill, false);
     lv_obj_align(loader.fill, LV_ALIGN_LEFT_MID, 0, 0);
+
+    // The caption sits UNDER the progress bar: the bar reads as the thing
+    // that is happening, and the words say what it is (Stanley, 2026-12-21:
+    // the loading caption belongs below the bar).
+    loader.caption = lv_label_create(loader.root);
+    lv_label_set_text(loader.caption, "Loading...");
+    lv_obj_set_style_text_font(loader.caption, lv_widgets_resolved_font(LV_WIDGETS_FONT_BODY), 0);
+    lv_obj_set_style_text_color(loader.caption, lv_color_hex(muted), 0);
+    lv_obj_set_style_margin_top(loader.caption, 12, 0);
+
     watching_loader_set_active(loader, true);
 
     return loader;
