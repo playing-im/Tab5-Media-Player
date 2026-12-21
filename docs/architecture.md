@@ -795,9 +795,8 @@ State is polled by a worker task (never on the LVGL task); a control response
 invalidates any in-flight state poll (serial check) and always re-arms the poll
 (without the re-arm the poll flag would stay set and the screen would freeze
 on a stale "Station unavailable"), so a stale pre-switch position can never
-land after a track change; a control error (for example Roon transport is not
-wired yet) is shown in the centred status slot, while the automatic pause on
-entry stays silent; a cover change
+land after a track change; a control error is shown in the centred status slot, while the
+automatic pause on entry stays silent; a cover change
 fetches the 1.8 MB RGB565 frame with `station::http_get_binary` into PSRAM. For
 `source == "listening"` the screen opens `/music/audio?offset=...` with
 `station::http_stream_binary` (30 s socket timeout), buffers ~300 ms of 48 kHz
