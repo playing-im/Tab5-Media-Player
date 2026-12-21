@@ -23,11 +23,11 @@ public:
 private:
     static constexpr int kWidth = 1280;
     static constexpr int kHeight = 720;
-    static constexpr int kListWidth = 440;
+    static constexpr int kListWidth = 512;
     static constexpr int kRightWidth = kWidth - kListWidth;
-    static constexpr int kRightPad = 80;
+    static constexpr int kRightPad = 44;
     static constexpr int kRightContent = kRightWidth - 2 * kRightPad;
-    static constexpr int kCoverSize = 380;
+    static constexpr int kCoverSize = 480;
     static constexpr size_t kCoverBytes = (size_t)kCoverSize * kCoverSize * 2;
 
     struct State {

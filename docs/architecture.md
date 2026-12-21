@@ -759,12 +759,12 @@ divider above).
 ### Hygge music mode
 
 The Hygge persona's **Music** row pushes `MusicScreen` (no idle takeover in
-v1). The screen is a two-pane 1280×720 surface. The left 440 px pane is the
+v1). The screen is a two-pane 1280×720 surface. The left 512 px pane is the
 opaque `queue` playlist: scrollable track cards (rounded music-icon tile + title + artist), the
 current `index` outlined in amber with its icon tinted; tapping a card sends `select` with its index and
-the list scrolls the active card into view. The right pane stacks, with
-space-between: the clean 380×380 RGB565 `/music/cover` tile at the top (one
-key for playing and paused), a progress bar with elapsed/total time (hidden
+the list scrolls the active card into view. The 768 px right pane stacks, with
+space-between: the clean 480×480 RGB565 `/music/cover` tile at the top (one
+key for playing and paused), a single progress row (elapsed time, bar, total time; hidden
 for the schedule resting poster), centred title/artist, and transport buttons
 (previous/play-pause/next). A hidden amber message line sits at the bottom of
 the right pane for station errors. A transparent gesture layer over the cover

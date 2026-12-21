@@ -312,8 +312,8 @@ void MusicScreen::build() {
     lv_obj_set_size(panel, kRightWidth, kHeight);
     lv_obj_set_pos(panel, kListWidth, 0);
     lv_obj_set_style_pad_hor(panel, kRightPad, 0);
-    lv_obj_set_style_pad_top(panel, 24, 0);
-    lv_obj_set_style_pad_bottom(panel, 28, 0);
+    lv_obj_set_style_pad_top(panel, 12, 0);
+    lv_obj_set_style_pad_bottom(panel, 14, 0);
     lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -366,16 +366,22 @@ void MusicScreen::build() {
 
     progress_block_ = lv_obj_create(panel);
     lv_obj_remove_style_all(progress_block_);
-    lv_obj_set_size(progress_block_, kRightContent, 56);
-    lv_obj_set_flex_flow(progress_block_, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(progress_block_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_row(progress_block_, 12, 0);
+    lv_obj_set_size(progress_block_, kRightContent, 32);
+    lv_obj_set_flex_flow(progress_block_, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(progress_block_, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(progress_block_, 12, 0);
     lv_obj_set_scrollable(progress_block_, false);
     lv_obj_set_clickable(progress_block_, false);
+    time_current_ = lv_label_create(progress_block_);
+    lv_obj_set_width(time_current_, 64);
+    lv_obj_set_style_text_font(time_current_, body_font(), 0);
+    lv_obj_set_style_text_color(time_current_, lv_color_hex(p.muted), 0);
+    lv_label_set_text(time_current_, "0:00");
+    lv_obj_set_clickable(time_current_, false);
     progress_track_ = lv_obj_create(progress_block_);
     lv_obj_remove_style_all(progress_track_);
-    lv_obj_set_size(progress_track_, kRightContent, 8);
+    lv_obj_set_size(progress_track_, kRightContent - 152, 8);
     lv_obj_set_style_radius(progress_track_, 4, 0);
     lv_obj_set_style_bg_color(progress_track_, lv_color_hex(p.track), 0);
     lv_obj_set_style_bg_opa(progress_track_, LV_OPA_COVER, 0);
@@ -390,20 +396,9 @@ void MusicScreen::build() {
     lv_obj_set_style_bg_opa(progress_fill_, LV_OPA_COVER, 0);
     lv_obj_set_clickable(progress_fill_, false);
     lv_obj_set_scrollable(progress_fill_, false);
-    lv_obj_t *time_row = lv_obj_create(progress_block_);
-    lv_obj_remove_style_all(time_row);
-    lv_obj_set_size(time_row, kRightContent, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(time_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(time_row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(time_row, false);
-    lv_obj_set_clickable(time_row, false);
-    time_current_ = lv_label_create(time_row);
-    lv_obj_set_style_text_font(time_current_, body_font(), 0);
-    lv_obj_set_style_text_color(time_current_, lv_color_hex(p.muted), 0);
-    lv_label_set_text(time_current_, "0:00");
-    lv_obj_set_clickable(time_current_, false);
-    time_duration_ = lv_label_create(time_row);
+    time_duration_ = lv_label_create(progress_block_);
+    lv_obj_set_width(time_duration_, 64);
+    lv_obj_set_style_text_align(time_duration_, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_style_text_font(time_duration_, body_font(), 0);
     lv_obj_set_style_text_color(time_duration_, lv_color_hex(p.muted), 0);
     lv_label_set_text(time_duration_, "0:00");
@@ -412,11 +407,11 @@ void MusicScreen::build() {
 
     lv_obj_t *info = lv_obj_create(panel);
     lv_obj_remove_style_all(info);
-    lv_obj_set_size(info, kRightContent, 100);
+    lv_obj_set_size(info, kRightContent, 80);
     lv_obj_set_flex_flow(info, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(info, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(info, 8, 0);
+    lv_obj_set_style_pad_row(info, 4, 0);
     lv_obj_set_scrollable(info, false);
     lv_obj_set_clickable(info, false);
     title_label_ = lv_label_create(info);
@@ -438,24 +433,24 @@ void MusicScreen::build() {
 
     lv_obj_t *controls = lv_obj_create(panel);
     lv_obj_remove_style_all(controls);
-    lv_obj_set_size(controls, kRightContent, 104);
+    lv_obj_set_size(controls, kRightContent, 88);
     lv_obj_set_flex_flow(controls, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(controls, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(controls, 32, 0);
+    lv_obj_set_style_pad_column(controls, 28, 0);
     lv_obj_set_scrollable(controls, false);
     lv_obj_set_clickable(controls, false);
-    lv_obj_t *prev = media_icon_button(controls, 76, &icon_48, TABLER_PLAYER_TRACK_PREV,
+    lv_obj_t *prev = media_icon_button(controls, 64, &icon_48, TABLER_PLAYER_TRACK_PREV,
                                        lv_color_hex(p.text));
     lv_obj_add_event_fn(prev, LV_EVENT_CLICKED, [this](lv_event_t *) {
         send_control("previous");
     });
-    lv_obj_t *play = media_icon_button(controls, 104, &icon_72, TABLER_PLAYER_PLAY,
+    lv_obj_t *play = media_icon_button(controls, 88, &icon_72, TABLER_PLAYER_PLAY,
                                        lv_color_hex(p.text), &play_icon_);
     lv_obj_add_event_fn(play, LV_EVENT_CLICKED, [this](lv_event_t *) {
         send_control("playpause");
     });
-    lv_obj_t *next = media_icon_button(controls, 76, &icon_48, TABLER_PLAYER_TRACK_NEXT,
+    lv_obj_t *next = media_icon_button(controls, 64, &icon_48, TABLER_PLAYER_TRACK_NEXT,
                                        lv_color_hex(p.text));
     lv_obj_add_event_fn(next, LV_EVENT_CLICKED, [this](lv_event_t *) {
         send_control("next");
@@ -464,7 +459,7 @@ void MusicScreen::build() {
     message_label_ = lv_label_create(root_);
     lv_obj_set_width(message_label_, kRightContent);
     lv_label_set_long_mode(message_label_, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_pos(message_label_, kListWidth + kRightPad, kHeight - 46);
+    lv_obj_set_pos(message_label_, kListWidth + kRightPad, kHeight - 34);
     lv_obj_set_style_text_align(message_label_, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(message_label_, body_font(), 0);
     lv_obj_set_style_text_color(message_label_, lv_color_hex(p.accent), 0);
@@ -961,8 +956,9 @@ void MusicScreen::update_progress() {
         position += (esp_timer_get_time() - state_at_us_) / 1000000.0;
     }
     position = std::max(0.0, std::min(state_.duration, position));
+    constexpr int kProgressWidth = kRightContent - 152;
     const int width = static_cast<int>(
-        (double)kRightContent * position / state_.duration);
+        (double)kProgressWidth * position / state_.duration);
     lv_obj_set_width(progress_fill_, width);
     char current[16];
     char duration[16];
