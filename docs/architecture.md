@@ -767,23 +767,31 @@ mic/camera badges.
 The face is drawn from four digit cells rather than one string: each digit
 sits in a cell as wide as the widest digit, so a `1` does not make the clock
 narrower than a `0` and the row under it does not move when the minute rolls
-over. The colon is not a glyph but a round dot between the cells, centred on
-the digits' ink (LVGL's glyph box against the font's baseline) and lit for a
-second, dark for a second — the P4X's colon rule, one second per state
+over. The colon is the `:` glyph's two squares replaced by two round dots —
+their places are read off the glyph's ink box and the pair is centred on the
+digits' ink (LVGL's glyph box against the font's baseline) — lit together for
+a second, dark for a second: the P4X's colon rule, one second per state
 change, not a fast flicker. The token row follows the P4X's rule too: the
 first bar starts where the hour's ink starts, the last ends where the
 minute's ink ends, and the one between them sits in the middle, so the row is
-centred under the clock instead of under a fixed box. The face is a 400px
-font, whose glyph boxes are taller than the 255px the small LVGL font format
-holds, so the build runs with `CONFIG_LV_FONT_FMT_TXT_LARGE`.
+centred under the clock instead of under a fixed box. The provider names
+(Zhipu, Kimi, MiniMax) sit under their bars in a second Agdasima Bold
+resource at 32px — the 400px clock face carries only the digits and the colon
+— and the digits and the bars are one composition, centred vertically on the
+panel from the digits' ink rather than from their line box. The face is a
+400px font, whose glyph boxes are taller than the 255px the small LVGL font
+format holds, so the build runs with `CONFIG_LV_FONT_FMT_TXT_LARGE`.
 
-Tapping the clock asks the host to say what the bars mean: the host serves
-`/clock/voice` as 48 kHz stereo s16le PCM (the P4X's own spoken line — the
-hours tier is what is spoken, a spent weekly or monthly window spends the
-provider — synthesized by MiniMax first and Fish Audio after it, cached by
-its text) and the device streams it into `audio_output_write`. A speaker icon
-marks the voice while it plays. Swiping down leaves the clock for the
-videos behind it.
+The clock owns the screen: the top bar (the back chevron, the "Clock" title
+and the speaker) and the provider names are hidden until the clock is
+tapped, so the resting face is just the digits and the bars. Tapping asks the
+host to say what the bars mean: the host serves `/clock/voice` as 48 kHz
+stereo s16le PCM (the P4X's own spoken line — the hours tier is what is
+spoken, a spent weekly or monthly window spends the provider — synthesized by
+MiniMax first and Fish Audio after it, cached by its text) and the device
+streams it into `audio_output_write`. The bar and the names appear while the
+voice plays and hide again when it ends; the bars never move. Swiping down
+leaves the clock for the videos behind it.
 
 Hygge's quote is a menu-opened full-screen 1280×720 RGB565 poster fetched from
 the host `/quote?offset=&theme=`. The host renders the walkingweekend quote in
