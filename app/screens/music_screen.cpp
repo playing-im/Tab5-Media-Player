@@ -474,7 +474,8 @@ void MusicScreen::schedule_state() {
     if (state_fetching_.load()) return;
     state_fetching_.store(true);
     auto self = std::static_pointer_cast<MusicScreen>(shared_from_this());
-    auto *context = new StateTaskContext{ self, generation_.load(), theme_ };
+    const uint32_t serial = state_serial_.fetch_add(1) + 1;
+    auto *context = new StateTaskContext{ self, generation_.load(), serial, theme_ };
 #ifdef ESP_PLATFORM
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
         state_task, "music_state", 12288, context, 2, nullptr, tskNO_AFFINITY,
@@ -493,14 +494,16 @@ void MusicScreen::state_task(void *arg) {
     auto *context = static_cast<StateTaskContext *>(arg);
     const std::weak_ptr<MusicScreen> weak = context->weak;
     const uint32_t gen = context->generation;
+    const uint32_t serial = context->serial;
     const std::string theme = context->theme;
     delete context;
     const std::string path = "/music/state?mode=listening&theme=" + theme;
     std::string body;
     const bool ok = station::http_call("GET", path.c_str(), nullptr, &body);
     lv_lock();
-    lv_async_call([weak, gen, ok, body] {
-        if (auto self = weak.lock(); self && self->generation_.load() == gen) {
+    lv_async_call([weak, gen, serial, ok, body] {
+        if (auto self = weak.lock();
+            self && self->generation_.load() == gen && self->state_serial_.load() == serial) {
             self->state_fetching_.store(false);
             self->finish_state(ok, body);
         }
@@ -924,7 +927,13 @@ void MusicScreen::control_task(void *arg) {
     station::http_call("POST", "/music/control", body.c_str(), &response);
     lv_lock();
     lv_async_call([weak] {
-        if (auto self = weak.lock(); self && self->state_timer_) self->schedule_state();
+        if (auto self = weak.lock(); self && self->state_timer_) {
+            // Control changed the track/state: drop any in-flight poll that
+            // started before the change so stale progress can never land.
+            self->state_serial_.fetch_add(1);
+            self->state_fetching_.store(false);
+            self->schedule_state();
+        }
     });
     lv_unlock();
 #ifdef ESP_PLATFORM

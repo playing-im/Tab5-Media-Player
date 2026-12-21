@@ -783,7 +783,9 @@ unavailable, progress and times hide and playlist/gesture track switching is
 ignored until a state fetch succeeds again. A 250 ms timer advances the progress bar
 locally from `position`/`duration` between the 1 s state polls.
 
-State is polled by a worker task (never on the LVGL task); a cover change
+State is polled by a worker task (never on the LVGL task); a control response
+invalidates any in-flight state poll (serial check) and triggers a fresh one so
+a stale pre-switch position can never land after a track change; a cover change
 fetches the 1.8 MB RGB565 frame with `station::http_get_binary` into PSRAM. For
 `source == "listening"` the screen opens `/music/audio?offset=...` with
 `station::http_stream_binary`, buffers partial frames to 4-byte alignment and

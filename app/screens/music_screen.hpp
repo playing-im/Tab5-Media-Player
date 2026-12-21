@@ -62,6 +62,7 @@ private:
     struct StateTaskContext {
         std::weak_ptr<MusicScreen> weak;
         uint32_t generation = 0;
+        uint32_t serial = 0;
         std::string theme;
     };
 
@@ -137,6 +138,7 @@ private:
     int saved_volume_ = 0;
 
     std::atomic<uint32_t> generation_{ 0 };
+    std::atomic<uint32_t> state_serial_{ 0 };
     std::atomic<bool> state_fetching_{ false };
     std::string desired_cover_key_;
     std::string requested_cover_key_;
