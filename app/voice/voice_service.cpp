@@ -105,10 +105,10 @@ void voice_task(void *arg) {
                 g_last_bytes.store(static_cast<uint32_t>(bytes_read));
                 if (bytes_read >= 4) {
                     process_block(buffer, bytes_read / (kChannels * sizeof(int16_t)));
-                } else {
+                } else if (err != ESP_ERR_TIMEOUT) {
                     static uint32_t last_log = 0;
                     const uint32_t now = xTaskGetTickCount();
-                    if (now - last_log > pdMS_TO_TICKS(1000)) {
+                    if (now - last_log > pdMS_TO_TICKS(5000)) {
                         last_log = now;
                         ESP_LOGW(kTAG, "mic read err=%s bytes=%u", esp_err_to_name(err),
                                  (unsigned)bytes_read);
@@ -116,7 +116,9 @@ void voice_task(void *arg) {
                 }
             }
         }
-        vTaskDelay(pdMS_TO_TICKS(want ? 1 : 50));
+        // CONFIG_FREERTOS_HZ is 100: pdMS_TO_TICKS(1) is 0 ticks and would
+        // starve the main task while capture is active. Delay at least one tick.
+        vTaskDelay(want ? 1 : pdMS_TO_TICKS(50));
     }
 }
 

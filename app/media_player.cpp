@@ -143,7 +143,6 @@ void app_entry() {
     bsp_init(&bsp_config);
     settings_apply();
     audio_output_init();
-    voice_service_start();
 
     esp_err_t err = display_init();
     if (err != ESP_OK) {
@@ -279,4 +278,5 @@ void app_entry() {
         settings_set_rotation_lock(true);
         screen_manager.load(std::make_shared<HyggeShelfScreen>());
     });
+    voice_service_start();
 }
