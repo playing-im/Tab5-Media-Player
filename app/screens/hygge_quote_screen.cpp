@@ -193,16 +193,40 @@ void HyggeQuoteScreen::voice_task(void *arg) {
     };
     bool ok = false;
     if (still_running()) {
-        const esp_err_t err = audio_output_open(24000, 16, 1, AudioContent::Music);
+        const esp_err_t err = audio_output_open(48000, 16, 2, AudioContent::Music);
         if (err == ESP_OK) {
             if (!still_running()) {
                 audio_output_close();
             } else {
+                uint8_t pending[4] = {};
+                std::size_t pending_len = 0;
                 ok = station::http_stream_binary(
                     path.c_str(),
-                    [still_running](uint8_t *data, std::size_t len) {
+                    [still_running, &pending, &pending_len](uint8_t *data, std::size_t len) {
                         if (!still_running()) return false;
-                        return audio_output_write(data, len) == ESP_OK;
+                        std::size_t offset = 0;
+                        if (pending_len > 0) {
+                            uint8_t frame[4] = {};
+                            for (std::size_t i = 0; i < pending_len; i++) frame[i] = pending[i];
+                            std::size_t fill = pending_len;
+                            while (fill < 4 && offset < len) frame[fill++] = data[offset++];
+                            if (fill < 4) {
+                                for (std::size_t i = 0; i < fill; i++) pending[i] = frame[i];
+                                pending_len = fill;
+                                return true;
+                            }
+                            if (audio_output_write(frame, 4) != ESP_OK) return false;
+                            pending_len = 0;
+                        }
+                        const std::size_t remaining = len - offset;
+                        const std::size_t aligned = remaining & ~static_cast<std::size_t>(3);
+                        if (aligned > 0 &&
+                            audio_output_write(data + offset, aligned) != ESP_OK) {
+                            return false;
+                        }
+                        offset += aligned;
+                        while (offset < len) pending[pending_len++] = data[offset++];
+                        return true;
                     },
                     180);
                 audio_output_close();
