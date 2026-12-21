@@ -953,25 +953,48 @@ void HyggeShelfScreen::open_persona_menu() {
     lv_obj_remove_style_all(header);
     lv_obj_set_size(header, LV_PCT(100), 72);
     lv_obj_set_style_pad_hor(header, 24, 0);
-    lv_obj_set_style_pad_column(header, 16, 0);
+    lv_obj_set_style_pad_column(header, 12, 0);
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(header, false);
     lv_obj_set_clickable(header, false);
+    lv_obj_t *avatar_slot = lv_obj_create(header);
+    lv_obj_remove_style_all(avatar_slot);
+    lv_obj_set_size(avatar_slot, 48, 48);
+    lv_obj_set_scrollable(avatar_slot, false);
+    lv_obj_set_clickable(avatar_slot, false);
     const bool benben_member = member_ == "benben";
     const void *avatar_src = benben_member
                                  ? (dark_ ? &benben_avatar_dark : &benben_avatar_light)
                                  : (dark_ ? &haji_avatar_dark : &haji_avatar_light);
-    lv_obj_t *avatar_icon = lv_image_create(header);
+    lv_obj_t *avatar_icon = lv_image_create(avatar_slot);
     lv_image_set_src(avatar_icon, avatar_src);
     lv_obj_set_clickable(avatar_icon, false);
+    lv_obj_center(avatar_icon);
     lv_obj_t *heading = lv_label_create(header);
     lv_obj_set_clickable(heading, false);
     lv_label_set_text(heading, benben_member ? "Benben" : "Hygge");
     lv_obj_set_style_text_font(heading, body_font(), 0);
     lv_obj_set_style_text_color(heading, lv_color_hex(p.text), 0);
-    lv_popover_separator_create(pop);
+    lv_obj_t *divider = lv_obj_create(pop);
+    lv_obj_remove_style_all(divider);
+    lv_obj_set_size(divider, LV_PCT(100), 1);
+    lv_obj_set_style_margin_ver(divider, 8, 0);
+    lv_obj_set_style_pad_hor(divider, 24, 0);
+    lv_obj_set_flex_flow(divider, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(divider, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_scrollable(divider, false);
+    lv_obj_set_clickable(divider, false);
+    for (int i = 0; i < 44; i++) {
+        lv_obj_t *dash = lv_obj_create(divider);
+        lv_obj_remove_style_all(dash);
+        lv_obj_set_size(dash, 4, 1);
+        lv_obj_set_style_bg_color(dash, lv_color_hex(0x808080), 0);
+        lv_obj_set_style_bg_opa(dash, LV_OPA_40, 0);
+        lv_obj_set_clickable(dash, false);
+    }
     auto style_row = [&p](lv_obj_t *row) {
         for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
             lv_obj_set_style_text_color(lv_obj_get_child(row, i), lv_color_hex(p.text), 0);

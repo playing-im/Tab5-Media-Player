@@ -204,7 +204,7 @@ void HyggeQuoteScreen::voice_task(void *arg) {
                         if (!still_running()) return false;
                         return audio_output_write(data, len) == ESP_OK;
                     },
-                    60);
+                    180);
                 audio_output_close();
             }
         }

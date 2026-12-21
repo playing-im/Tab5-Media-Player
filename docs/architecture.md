@@ -763,10 +763,14 @@ leaves more than half its width free, otherwise it wraps to a new line. The
 Tab5 streams the body straight into a PSRAM frame buffer (`http_get_binary`,
 no large internal-heap copy). There is no on-screen back button: swipe right
 advances a day, swipe left goes back, and swipe down exits to the shelf's
-videos tab. Tapping the poster toggles spoken narration: the host synthesizes
-the quote + author in Hygge's Fish voice (`/quote/voice?offset=`, cached raw
-24 kHz mono s16le PCM) and the device streams it straight into
-`audio_output_write`, showing a small speaker badge while active. Voice needs
-`FISH_AUDIO_KEY` (or `FISH_API_KEY`) in the station environment. The station is
+videos tab. Tapping the poster toggles spoken narration: mirroring P4X Hygge,
+the host composes a five-segment reading once a day through the shared LLM
+chain (Kimi → MiniMax → Ollama), keeps it under
+`~/.cache/hygge-tab5/quote_say/v2/<MM-DD>.txt`, falls back to the verbatim
+quote + author when composition fails, and synthesizes it in Hygge's Fish
+voice (`/quote/voice?offset=`, cached raw 24 kHz mono s16le PCM). The device
+streams it straight into `audio_output_write`, showing a small speaker badge
+while active. Voice needs `FISH_AUDIO_KEY` (or `FISH_API_KEY`) plus the LLM
+provider env in the station environment. The station is
 an independent host process; only upstream quote data and approved assets are
 shared with the P4X duo station.
