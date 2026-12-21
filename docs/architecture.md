@@ -884,3 +884,22 @@ waits 1 s before starting playback and streams the PCM straight into
 LLM provider env in the station environment; `station.sh` loads the gitignored
 `tab5/.env` for these. The station is an independent host process; only
 upstream quote data and approved assets are shared with the P4X duo station.
+
+
+## ES7210 microphone capture
+
+Tab5's dual-mic ADC (ES7210, I2C 0x40) sits on the same I2S0 port as the
+ES8388 DAC (MCLK G30, BCLK G27, WS G29, DIN G28 from ES7210, DOUT G26 to
+ES8388). `es8388.c` now creates a duplex I2S channel (`rx` when `din_gpio` is
+wired) and exposes `es8388_mic_open/close/read`; `devices/es7210` brings the
+ADC up with M5Unified's Tab5 register table once the BSP mic path opens.
+The BSP exposes `BSP_AUDIO_CAP_INPUT` and `bsp_audio_mic_open/close/read`.
+
+`app/voice/voice_service.cpp` runs a capture task: light mode = microphone
+on, dark mode = microphone off; `audio_output_open/close` signal playback so
+capture yields the I2S port before any playback reclock (no echo/false
+triggers). It opens at 16 kHz stereo s16, mixes the two microphones to mono
+and computes RMS/peak. The harness `voice` command reports
+`mic/rms/peak/blocks` for verification without making sound (`voice reset`
+clears counters). This is the capture foundation for the P4X ESP-SR command
+migration (MultiNet7 model partition + wake models are the next slice).
