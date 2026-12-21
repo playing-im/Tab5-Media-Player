@@ -193,6 +193,9 @@ void HyggeQuoteScreen::voice_task(void *arg) {
     };
     bool ok = false;
     if (still_running()) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    if (still_running()) {
         const esp_err_t err = audio_output_open(48000, 16, 2, AudioContent::Music);
         if (err == ESP_OK) {
             if (!still_running()) {
