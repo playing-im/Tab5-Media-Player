@@ -120,6 +120,8 @@ private:
     lv_obj_t *tab_icons_[3] = {};
     lv_obj_t *tab_counts_[3] = {};
     lv_obj_t *status_label_ = nullptr;
+    lv_obj_t *error_bubble_ = nullptr;
+    lv_obj_t *error_label_ = nullptr;
     lv_obj_t *page_box_ = nullptr;
     lv_obj_t *page_prev_ = nullptr;
     lv_obj_t *page_next_ = nullptr;

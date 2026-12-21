@@ -32,6 +32,8 @@ static constexpr uint16_t kVideoPosterHeight = 90;
 static constexpr uint16_t kStoryPosterWidth = 220;
 static constexpr uint16_t kStoryPosterHeight = 330;
 static constexpr uint32_t kAmber = 0xF59E0B;
+static constexpr uint32_t kAmber200 = 0xFDE68A;
+static constexpr uint32_t kErrorBubble = 0x2A241E;
 static constexpr uint32_t kSky = 0x38BDF8;
 
 static const lv_font_t *body_font() {
@@ -149,16 +151,16 @@ static std::vector<std::string> json_objects(const std::string &body, const char
 
 const HyggeShelfScreen::Palette &HyggeShelfScreen::palette() const {
     static const Palette light_hygge = {
-        0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, kAmber, 0x1E1B16, 0xB45309,
+        0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, kAmber, 0x1E1B16, kAmber200,
     };
     static const Palette dark_hygge = {
-        0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, kAmber, 0x1E1B16, 0xFBBF24,
+        0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, kAmber, 0x1E1B16, kAmber200,
     };
     static const Palette light_benben = {
-        0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, kSky, 0x1E1B16, 0xB45309,
+        0xF3EFE7, 0xFFFFFF, 0x1E1B16, 0x6B6257, kSky, 0x1E1B16, kAmber200,
     };
     static const Palette dark_benben = {
-        0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, kSky, 0x1E1B16, 0xFBBF24,
+        0x1B1815, 0x2A241E, 0xF4EDE2, 0xBFB2A2, kSky, 0x1E1B16, kAmber200,
     };
     const bool benben = member_ == "benben";
     if (dark_) return benben ? dark_benben : dark_hygge;
@@ -320,6 +322,24 @@ void HyggeShelfScreen::build() {
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(right_group, 10, 0);
 
+    error_bubble_ = lv_obj_create(right_group);
+    lv_obj_remove_style_all(error_bubble_);
+    lv_obj_set_size(error_bubble_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(error_bubble_, lv_color_hex(kErrorBubble), 0);
+    lv_obj_set_style_bg_opa(error_bubble_, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(error_bubble_, 22, 0);
+    lv_obj_set_style_pad_hor(error_bubble_, 16, 0);
+    lv_obj_set_style_pad_ver(error_bubble_, 9, 0);
+    lv_obj_set_scrollable(error_bubble_, false);
+    lv_obj_set_clickable(error_bubble_, false);
+    error_label_ = lv_label_create(error_bubble_);
+    lv_obj_set_size(error_label_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_max_width(error_label_, 420, 0);
+    lv_label_set_long_mode(error_label_, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_font(error_label_, body_font(), 0);
+    lv_obj_set_style_text_color(error_label_, lv_color_hex(p.error), 0);
+    lv_obj_set_hidden(error_bubble_, true);
+
     avatar_ = card_button(right_group, p.card, 16);
     lv_obj_set_size(avatar_, 56, 56);
     lv_obj_set_style_border_width(avatar_, 0, 0);
@@ -387,11 +407,10 @@ void HyggeShelfScreen::apply_theme() {
     }
     if (loader_.root) watching_loader_apply_theme(loader_, p.bg, p.text, p.muted);
     if (status_label_) {
-        const bool loading = status_.rfind("Loading", 0) == 0;
-        lv_obj_set_style_text_color(status_label_,
-                                    lv_color_hex(status_.empty() || loading ? p.muted : p.error),
-                                    0);
+        lv_obj_set_style_text_color(status_label_, lv_color_hex(p.muted), 0);
     }
+    if (error_bubble_) lv_obj_set_style_bg_color(error_bubble_, lv_color_hex(kErrorBubble), 0);
+    if (error_label_) lv_obj_set_style_text_color(error_label_, lv_color_hex(p.error), 0);
 }
 
 void HyggeShelfScreen::toggle_theme() {
@@ -731,12 +750,18 @@ void HyggeShelfScreen::rebuild_toolbar() {
         }
     }
     const bool has_status = !status_.empty();
+    const bool loading = status_.rfind("Loading", 0) == 0 ||
+                         status_.rfind("Starting", 0) == 0;
+    const bool has_error = has_status && !loading;
     if (status_label_) {
         lv_label_set_text(status_label_, status_.c_str());
-        lv_obj_set_hidden(status_label_, !has_status);
-        const bool loading = status_.rfind("Loading", 0) == 0;
-        lv_obj_set_style_text_color(status_label_,
-                                    lv_color_hex(loading ? p.muted : p.error), 0);
+        lv_obj_set_hidden(status_label_, !has_status || has_error);
+        lv_obj_set_style_text_color(status_label_, lv_color_hex(p.muted), 0);
+    }
+    if (error_label_ && error_bubble_) {
+        lv_label_set_text(error_label_, status_.c_str());
+        lv_obj_set_hidden(error_bubble_, !has_error);
+        lv_obj_set_style_text_color(error_label_, lv_color_hex(p.error), 0);
     }
     const int count = page_count();
     int &page = current_page();
