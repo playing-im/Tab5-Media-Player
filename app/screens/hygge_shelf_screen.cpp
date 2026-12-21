@@ -33,7 +33,7 @@ static constexpr uint16_t kStoryPosterWidth = 220;
 static constexpr uint16_t kStoryPosterHeight = 330;
 static constexpr uint32_t kAmber = 0xF59E0B;
 static constexpr uint32_t kStone200 = 0xE7E5E4;
-static constexpr uint32_t kErrorBubble = 0x2A241E;
+static constexpr uint32_t kErrorBubble = 0x44403C;
 static constexpr uint32_t kSky = 0x38BDF8;
 
 static const lv_font_t *body_font() {
@@ -334,7 +334,7 @@ void HyggeShelfScreen::build() {
     lv_obj_set_clickable(error_bubble_, false);
     error_label_ = lv_label_create(error_bubble_);
     lv_obj_set_size(error_label_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_max_width(error_label_, 420, 0);
+    lv_obj_set_style_max_width(error_label_, 720, 0);
     lv_label_set_long_mode(error_label_, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_font(error_label_, body_font(), 0);
     lv_obj_set_style_text_color(error_label_, lv_color_hex(p.error), 0);
@@ -762,6 +762,24 @@ void HyggeShelfScreen::rebuild_toolbar() {
         lv_label_set_text(error_label_, status_.c_str());
         lv_obj_set_hidden(error_bubble_, !has_error);
         lv_obj_set_style_text_color(error_label_, lv_color_hex(p.error), 0);
+        int32_t available = 760;
+        if (toolbar_) {
+            lv_obj_update_layout(toolbar_);
+            lv_area_t bar;
+            lv_obj_get_coords(toolbar_, &bar);
+            int32_t left_edge = bar.x1;
+            lv_obj_t *header = in_collection() ? playlist_header_ : tabs_;
+            if (header && !lv_obj_has_flag(header, LV_OBJ_FLAG_HIDDEN)) {
+                lv_area_t left;
+                lv_obj_get_coords(header, &left);
+                left_edge = left.x2;
+            }
+            const int32_t bubble_right = bar.x2 - 56 - 10;
+            available = bubble_right - left_edge - 12;
+            if (available < 160) available = 160;
+        }
+        lv_obj_set_style_max_width(error_bubble_, available, 0);
+        lv_obj_set_style_max_width(error_label_, available - 32, 0);
     }
     const int count = page_count();
     int &page = current_page();
