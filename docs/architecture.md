@@ -775,7 +775,8 @@ vertically centred between the title row and the time row. Opening the screen
 sends a `pause` control first, so lingering station playback never auto-plays
 on entry. There are no transport buttons: a transparent gesture layer over
 the whole right pane mirrors P4X — tap = play/pause, swipe left/right =
-previous/next, swipe up/down = volumedown/volumeup — and tapping a playlist
+previous/next, swipe up = volumeup, swipe down = exit Music (pop back to the
+shelf/playlist page) — and tapping a playlist
 card sends `select` through `POST /music/control`. A hidden amber message line
 sits at the bottom of the right pane for station errors; while the station is
 unavailable, progress and times hide and playlist/gesture track switching is
@@ -786,8 +787,10 @@ State is polled by a worker task (never on the LVGL task); a cover change
 fetches the 1.8 MB RGB565 frame with `station::http_get_binary` into PSRAM. For
 `source == "listening"` the screen opens `/music/audio?offset=...` with
 `station::http_stream_binary`, buffers partial frames to 4-byte alignment and
-writes 48 kHz stereo s16le chunks to `audio_output_write`; pause/next/exit
-increments the audio generation so the callback stops and closes the output;
+writes 48 kHz stereo s16le chunks to `audio_output_write`; track switch or
+pause/exit increments the audio generation so the callback stops and closes the
+output, and the audio task reschedules state immediately so the new track's
+stream opens without waiting for the 1 s poll;
 `volume` is applied with `audio_output_apply_volume` and the saved volume is
 restored on exit. A `schedule` state is the portal timetable resting poster;
 its play button starts that hour's window on the local listening player. Roon

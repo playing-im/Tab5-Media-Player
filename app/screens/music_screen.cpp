@@ -412,7 +412,11 @@ void MusicScreen::build() {
         const int32_t dy = point.y - press_.y;
         if (std::abs(dy) >= 80 && std::abs(dy) > std::abs(dx)) {
             swiped_ = true;
-            send_control(dy < 0 ? "volumeup" : "volumedown");
+            if (dy > 0) {
+                screen_manager.pop();
+            } else {
+                send_control("volumeup");
+            }
             return;
         }
         if (std::abs(dx) < 80 || std::abs(dx) <= std::abs(dy)) return;
@@ -871,7 +875,16 @@ void MusicScreen::audio_task(void *arg) {
         }
     }
     if (opened) audio_output_close();
-    if (auto self = weak.lock()) self->audio_active_.store(false);
+    if (auto self = weak.lock()) {
+        self->audio_active_.store(false);
+        lv_lock();
+        lv_async_call([weak] {
+            if (auto self = weak.lock(); self && self->state_timer_) {
+                self->schedule_state();
+            }
+        });
+        lv_unlock();
+    }
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else
