@@ -32,7 +32,6 @@ private:
     void apply_image(std::shared_ptr<QuoteImage> image);
     void change_day(int delta);
     void set_message(const char *message);
-    lv_obj_t *create_back_button();
 
     lv_obj_t *gesture_ = nullptr;
     lv_obj_t *image_ = nullptr;

@@ -997,6 +997,9 @@ void HyggeShelfScreen::open_clock() {
 }
 
 void HyggeShelfScreen::open_quote() {
+    tab_ = 0;
+    collections_.clear();
+    rebuild_list();
     screen_manager.push(std::make_shared<HyggeQuoteScreen>());
 }
 

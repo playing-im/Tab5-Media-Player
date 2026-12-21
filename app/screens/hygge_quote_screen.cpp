@@ -2,7 +2,6 @@
 #include "hygge_quote_screen.hpp"
 
 #include "lvgl.hpp"
-#include "resources.h"
 #include "screen_manager.hpp"
 #include "settings.hpp"
 #include "station_client.hpp"
@@ -54,38 +53,6 @@ void free_quote(uint8_t *data) {
 
 HyggeQuoteScreen::QuoteImage::~QuoteImage() { free_quote(data); }
 
-lv_obj_t *HyggeQuoteScreen::create_back_button() {
-    const Palette &p = palette();
-    lv_obj_t *back = lv_button_create(root_, LV_BUTTON_STYLE_PLAIN);
-    lv_obj_set_size(back, LV_SIZE_CONTENT, 56);
-    lv_obj_set_style_bg_color(back, lv_color_hex(p.card), 0);
-    lv_obj_set_style_bg_opa(back, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(back, 28, 0);
-    lv_obj_set_style_border_width(back, 0, 0);
-    lv_obj_set_style_shadow_width(back, 0, 0);
-    lv_obj_set_style_pad_hor(back, 14, 0);
-    lv_obj_set_style_pad_column(back, 8, 0);
-    lv_obj_set_ext_click_area(back, 6);
-    lv_obj_align(back, LV_ALIGN_TOP_LEFT, 24, 20);
-    lv_obj_set_flex_flow(back, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(back, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_event_fn(back, LV_EVENT_CLICKED, [](lv_event_t *) { screen_manager.pop(); });
-
-    lv_obj_t *chevron = lv_label_create(back);
-    lv_obj_set_clickable(chevron, false);
-    lv_label_set_text(chevron, TABLER_CHEVRON_LEFT);
-    lv_obj_set_style_text_font(chevron, &icon_36, 0);
-    lv_obj_set_style_text_color(chevron, lv_color_hex(p.text), 0);
-
-    lv_obj_t *title = lv_label_create(back);
-    lv_obj_set_clickable(title, false);
-    lv_label_set_text(title, "Quote");
-    lv_obj_set_style_text_font(title, body_font(), 0);
-    lv_obj_set_style_text_color(title, lv_color_hex(p.text), 0);
-    return back;
-}
-
 void HyggeQuoteScreen::build() {
     const Palette &p = palette();
     lv_obj_set_style_bg_color(root_, lv_color_hex(p.bg), 0);
@@ -118,6 +85,13 @@ void HyggeQuoteScreen::build() {
         lv_indev_get_point(indev, &point);
         const int32_t dx = point.x - press_.x;
         const int32_t dy = point.y - press_.y;
+        if (std::abs(dy) >= 100 && std::abs(dy) > std::abs(dx)) {
+            if (dy > 0) {
+                swiped_ = true;
+                screen_manager.pop();
+            }
+            return;
+        }
         if (std::abs(dx) < 100 || std::abs(dx) <= std::abs(dy)) return;
         swiped_ = true;
         change_day(dx > 0 ? 1 : -1);
@@ -133,8 +107,6 @@ void HyggeQuoteScreen::build() {
     lv_obj_set_style_radius(message_, 12, 0);
     lv_obj_center(message_);
     lv_obj_set_clickable(message_, false);
-
-    create_back_button();
 }
 
 void HyggeQuoteScreen::onEnter() {

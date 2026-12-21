@@ -754,10 +754,13 @@ keeps the panel lit while the clock is open. The clock does not expose P4X
 mic/camera badges or voice logic.
 
 Hygge's quote is a menu-opened full-screen 1280×720 RGB565 poster fetched from
-the host `/quote?offset=&theme=`. The host renders the walkingweekend quote
-over a full-bleed photo with a dynamic, semi-transparent bottom panel, and the
+the host `/quote?offset=&theme=`. The host renders the walkingweekend quote in
+Hygge's Handlee personality face (regular weight, no date) over a full-bleed
+photo with a dynamic, semi-transparent dark bottom panel shared by both
+themes; the author stays right-aligned on the last quote line when that line
+leaves more than half its width free, otherwise it wraps to a new line. The
 Tab5 streams the body straight into a PSRAM frame buffer (`http_get_binary`,
-no large internal-heap copy). Swipe right advances a day, swipe left goes back,
-and the combined `< Quote` button returns to the shelf. The station is an
-independent host process; only upstream quote data and approved assets are
-shared with the P4X duo station.
+no large internal-heap copy). There is no on-screen back button: swipe right
+advances a day, swipe left goes back, and swipe down exits to the shelf's
+videos tab. The station is an independent host process; only upstream quote
+data and approved assets are shared with the P4X duo station.
