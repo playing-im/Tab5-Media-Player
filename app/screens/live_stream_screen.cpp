@@ -319,24 +319,25 @@ void LiveStreamScreen::buildBottomBar(lv_obj_t *parent) {
     lv_obj_set_style_pad_hor(parent, kBarPadding, 0);
     /* The codec mark sits on the same left edge as the top bar's chevron
      * (24 px in: the top bar reaches it with 8 bar pad + 8 button pad + 8
-     * label pad, the bottom bar with its 24 px bar pad), and the detail text
-     * on the same edge as the title: 24 px further right, after the 36 px
-     * glyph and the top bar's 16 px pad column. */
-    lv_obj_set_style_pad_column(parent, 24, 0);
-    lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(parent, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
+     * label pad, the bottom bar with its 24 px bar pad). The debug text is
+     * centred on the bar in grey, over the full width, so the mark and the
+     * settings button bracket it. */
     codec_icon_ = lv_label_create(parent);
     lv_obj_set_style_text_font(codec_icon_, &icon_36, 0);
     lv_obj_set_style_text_color(codec_icon_, lv_color_white(), 0);
     lv_label_set_text(codec_icon_, TABLER_PHOTO);
+    lv_obj_align(codec_icon_, LV_ALIGN_LEFT_MID, 0, 0);
 
     detail_label_ = lv_label_create(parent);
-    lv_obj_set_flex_grow(detail_label_, 1);
+    lv_obj_set_width(detail_label_, LV_PCT(100));
+    lv_obj_set_style_text_align(detail_label_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(detail_label_, lv_color_hex(0x9A9A9A), 0);
     lv_label_set_long_mode(detail_label_, LV_LABEL_LONG_DOT);
+    lv_obj_align(detail_label_, LV_ALIGN_CENTER, 0, 0);
 
     lv_obj_t *settings = media_icon_button(parent, kIconButton, &icon_36,
                                            TABLER_ADJUSTMENTS_HORIZONTAL, lv_color_white());
+    lv_obj_align(settings, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_obj_add_event_fn(settings, LV_EVENT_CLICKED, [this](lv_event_t *) {
         requestMode(UiMode::Settings);
     });
