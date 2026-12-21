@@ -752,7 +752,28 @@ Benben's clock is its own full-screen screen: the digits use the Agdasima Bold
 resource generated from Benben's clock typeface, the host `/clock` endpoint
 supplies epoch plus three provider percentages, and `eco_screen::hold_awake`
 keeps the panel lit while the clock is open. The clock does not expose P4X
-mic/camera badges or voice logic.
+mic/camera badges.
+
+The face is drawn from four digit cells rather than one string: each digit
+sits in a cell as wide as the widest digit, so a `1` does not make the clock
+narrower than a `0` and the row under it does not move when the minute rolls
+over. The colon is not a glyph but a round dot between the cells, centred on
+the digits' ink (LVGL's glyph box against the font's baseline) and lit for a
+second, dark for a second — the P4X's colon rule, one second per state
+change, not a fast flicker. The token row follows the P4X's rule too: the
+first bar starts where the hour's ink starts, the last ends where the
+minute's ink ends, and the one between them sits in the middle, so the row is
+centred under the clock instead of under a fixed box. The face is a 400px
+font, whose glyph boxes are taller than the 255px the small LVGL font format
+holds, so the build runs with `CONFIG_LV_FONT_FMT_TXT_LARGE`.
+
+Tapping the clock asks the host to say what the bars mean: the host serves
+`/clock/voice` as 48 kHz stereo s16le PCM (the P4X's own spoken line — the
+hours tier is what is spoken, a spent weekly or monthly window spends the
+provider — synthesized by MiniMax first and Fish Audio after it, cached by
+its text) and the device streams it into `audio_output_write`. A speaker icon
+marks the voice while it plays. Swiping down leaves the clock for the
+videos behind it.
 
 Hygge's quote is a menu-opened full-screen 1280×720 RGB565 poster fetched from
 the host `/quote?offset=&theme=`. The host renders the walkingweekend quote in

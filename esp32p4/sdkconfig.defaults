@@ -46,3 +46,7 @@ CONFIG_LV_FONT_MONTSERRAT_32=y
 CONFIG_LV_FONT_MONTSERRAT_38=y
 CONFIG_LV_FONT_MONTSERRAT_48=y
 CONFIG_IDF_EXPERIMENTAL_FEATURES=y
+
+# The clock face is a 400px font: its glyph boxes are taller than 255px,
+# which the small LVGL font format cannot hold.
+CONFIG_LV_FONT_FMT_TXT_LARGE=y

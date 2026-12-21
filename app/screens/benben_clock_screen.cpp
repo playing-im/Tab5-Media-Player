@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 #include "benben_clock_screen.hpp"
 
+#include "audio/audio_output.hpp"
 #include "eco_screen.hpp"
 #include "lvgl.hpp"
-#include "resources.h"
 #include "media_controls.hpp"
+#include "resources.h"
 #include "screen_manager.hpp"
 #include "settings.hpp"
 #include "station_client.hpp"
@@ -36,6 +37,63 @@ const Palette &palette() {
 const lv_font_t *body_font() {
     const lv_font_t *font = lv_widgets_font(LV_WIDGETS_FONT_BODY);
     return font ? font : &lv_font_montserrat_24;
+}
+
+// The clock's face: Agdasima Bold, the digits only.
+const lv_font_t *clock_font() { return &agdasima_clock; }
+
+// The top bar's height and the token row's box, in panel pixels.
+constexpr int kTopBarHeight = 72;
+constexpr int kUsageHeight = 74;
+constexpr int kUsageBottom = 34;   // the row's bottom above the panel's edge
+constexpr int kBarHeight = 14;
+constexpr int kBarGap = 36;        // the air between two bars
+constexpr int kDotGap = 24;        // the air between the digits and the dot
+
+// The cell every digit sits in: as wide as the widest digit, so a '1' does
+// not make the clock narrower than a '0' and the token row under it does not
+// move when the minute rolls over (the P4X draws its digits from fixed
+// HH / MM segments for the same reason).
+int clock_cell_width(const lv_font_t *font) {
+    int widest = 0;
+    for (char c = '0'; c <= '9'; ++c) {
+        lv_font_glyph_dsc_t dsc{};
+        if (!lv_font_get_glyph_dsc(font, &dsc, c, 0)) continue;
+        widest = std::max(widest, static_cast<int>(dsc.adv_w));
+    }
+    return widest;
+}
+
+// One glyph's ink, as LVGL reports it: where its box starts, how wide it is,
+// and where its vertical centre sits inside the line box.
+struct GlyphInk {
+    int advance = 0;
+    int left = 0;
+    int right = 0;
+    int center = 0;
+};
+
+GlyphInk glyph_ink(const lv_font_t *font, char c) {
+    GlyphInk ink;
+    lv_font_glyph_dsc_t dsc{};
+    if (!lv_font_get_glyph_dsc(font, &dsc, c, 0)) return ink;
+    ink.advance = static_cast<int>(dsc.adv_w);
+    ink.left = static_cast<int>(dsc.ofs_x);
+    ink.right = static_cast<int>(dsc.ofs_x) + static_cast<int>(dsc.box_w);
+    // The baseline sits `line_height - base_line` below the line box's top.
+    // LVGL's ofs_y is the ink box's BOTTOM edge against the baseline, so the
+    // box hangs `box_h + ofs_y` above it.
+    const int baseline = static_cast<int>(font->line_height) - static_cast<int>(font->base_line);
+    ink.center = baseline - (static_cast<int>(dsc.box_h) + static_cast<int>(dsc.ofs_y)) / 2;
+    return ink;
+}
+
+// The dot's size: a round mark in the clock's own weight, about a sixth of
+// the digit's height (the P4X's colon dots carry the same proportion).
+int clock_dot_size(const lv_font_t *font) {
+    lv_font_glyph_dsc_t dsc{};
+    if (!lv_font_get_glyph_dsc(font, &dsc, '0', 0)) return 8;
+    return std::max(8, static_cast<int>(dsc.box_h) * 15 / 100);
 }
 
 std::string json_string(const std::string &object, const char *key) {
@@ -112,66 +170,60 @@ void BenbenClockScreen::build() {
     lv_obj_set_style_bg_color(root_, lv_color_hex(p.bg), 0);
     lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
     lv_obj_set_style_text_color(root_, lv_color_hex(p.text), 0);
-    lv_obj_set_flex_flow(root_, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root_, 18, 0);
-    lv_obj_set_style_pad_row(root_, 0, 0);
+    lv_obj_set_style_pad_all(root_, 0, 0);
     lv_obj_set_scrollable(root_, false);
 
     lv_obj_t *bar = lv_container_create(root_);
-    lv_obj_set_size(bar, LV_PCT(100), 72);
+    lv_obj_set_size(bar, LV_PCT(100), kTopBarHeight);
+    lv_obj_set_pos(bar, 0, 0);
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(bar, 0, 0);
     lv_obj_set_style_pad_all(bar, 0, 0);
     media_top_bar_build(bar, "Clock", [] { screen_manager.pop(); }, nullptr);
 
-    lv_obj_t *center = lv_container_create(root_);
-    lv_obj_set_width(center, LV_PCT(100));
-    lv_obj_set_flex_grow(center, 1);
-    lv_obj_set_style_bg_opa(center, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(center, 0, 0);
-    lv_obj_set_style_pad_all(center, 0, 0);
+    // The four digits, one per cell, and the dot between the hour and the
+    // minute. The clock is drawn from cells, not from one string, so the
+    // colon can be a dot that blinks in place.
+    for (int i = 0; i < 4; i++) {
+        lv_obj_t *label = lv_label_create(root_);
+        lv_label_set_text(label, "");
+        lv_obj_set_style_text_font(label, clock_font(), 0);
+        lv_obj_set_style_text_color(label, lv_color_hex(p.accent), 0);
+        lv_obj_set_clickable(label, false);
+        digit_label_[i] = label;
+    }
 
-    time_label_ = lv_label_create(center);
-    lv_label_set_text(time_label_, "--:--");
-    lv_obj_set_style_text_font(time_label_, &agdasima_clock, 0);
-    lv_obj_set_style_text_color(time_label_, lv_color_hex(p.accent), 0);
-    lv_obj_align(time_label_, LV_ALIGN_CENTER, 0, -40);
+    dot_ = lv_obj_create(root_);
+    lv_obj_remove_style_all(dot_);
+    lv_obj_set_style_bg_color(dot_, lv_color_hex(p.accent), 0);
+    lv_obj_set_style_bg_opa(dot_, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(dot_, 0, 0);
+    lv_obj_set_style_pad_all(dot_, 0, 0);
+    lv_obj_set_clickable(dot_, false);
+    lv_obj_set_hidden(dot_, true);
 
-    status_label_ = lv_label_create(center);
-    lv_label_set_text(status_label_, "Syncing token usage...");
-    lv_obj_set_style_text_font(status_label_, body_font(), 0);
-    lv_obj_set_style_text_color(status_label_, lv_color_hex(p.muted), 0);
-    lv_obj_align(status_label_, LV_ALIGN_CENTER, 0, 100);
-
-    lv_obj_t *bars = lv_container_create(root_);
-    lv_obj_set_size(bars, 900, 74);
-    lv_obj_align(bars, LV_ALIGN_BOTTOM_MID, 0, -34);
-    lv_obj_set_style_bg_opa(bars, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(bars, 0, 0);
-    lv_obj_set_style_pad_all(bars, 0, 0);
-    lv_obj_set_flex_flow(bars, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bars, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(bars, 28, 0);
+    // The token row: one column per provider, the bar under its name.
+    usage_ = lv_container_create(root_);
+    lv_obj_set_style_bg_opa(usage_, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(usage_, 0, 0);
+    lv_obj_set_style_pad_all(usage_, 0, 0);
+    lv_obj_set_scrollable(usage_, false);
 
     static constexpr const char *kNames[3] = { "Zhipu", "Kimi", "MiniMax" };
     for (int i = 0; i < 3; i++) {
-        lv_obj_t *col = lv_container_create(bars);
-        lv_obj_set_width(col, 270);
-        lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_t *col = lv_container_create(usage_);
         lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(col, 0, 0);
         lv_obj_set_style_pad_all(col, 0, 0);
-        lv_obj_set_style_pad_row(col, 8, 0);
+        lv_obj_set_scrollable(col, false);
         lv_obj_t *label = lv_label_create(col);
         lv_label_set_text(label, kNames[i]);
         lv_obj_set_style_text_font(label, body_font(), 0);
         lv_obj_set_style_text_color(label, lv_color_hex(p.muted), 0);
+        lv_obj_set_clickable(label, false);
+        bar_name_[i] = label;
         bar_track_[i] = lv_obj_create(col);
-        lv_obj_set_size(bar_track_[i], 260, 14);
-        lv_obj_set_style_radius(bar_track_[i], 7, 0);
+        lv_obj_set_style_radius(bar_track_[i], kBarHeight / 2, 0);
         lv_obj_set_style_bg_color(bar_track_[i], lv_color_hex(p.track), 0);
         lv_obj_set_style_bg_opa(bar_track_[i], LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(bar_track_[i], 0, 0);
@@ -179,8 +231,8 @@ void BenbenClockScreen::build() {
         lv_obj_set_scrollable(bar_track_[i], false);
         bar_fill_[i] = lv_obj_create(bar_track_[i]);
         lv_obj_set_pos(bar_fill_[i], 0, 0);
-        lv_obj_set_size(bar_fill_[i], 0, 14);
-        lv_obj_set_style_radius(bar_fill_[i], 7, 0);
+        lv_obj_set_size(bar_fill_[i], 0, kBarHeight);
+        lv_obj_set_style_radius(bar_fill_[i], kBarHeight / 2, 0);
         lv_obj_set_style_bg_color(bar_fill_[i], lv_color_hex(p.accent), 0);
         lv_obj_set_style_bg_opa(bar_fill_[i], LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(bar_fill_[i], 0, 0);
@@ -188,6 +240,53 @@ void BenbenClockScreen::build() {
         lv_obj_set_scrollable(bar_fill_[i], false);
         lv_obj_set_clickable(bar_fill_[i], false);
     }
+
+    // The speaker, while the token usage is being spoken.
+    voice_icon_ = lv_label_create(root_);
+    lv_obj_set_clickable(voice_icon_, false);
+    lv_obj_set_size(voice_icon_, 36, 36);
+    lv_obj_set_style_text_align(voice_icon_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text(voice_icon_, TABLER_VOLUME_2);
+    lv_obj_set_style_text_font(voice_icon_, &icon_36, 0);
+    lv_obj_set_style_text_color(voice_icon_, lv_color_hex(p.accent), 0);
+    lv_obj_set_hidden(voice_icon_, true);
+
+    // The gesture layer: a tap asks for the token usage in words, a swipe
+    // down leaves the clock for the videos behind it.
+    gesture_ = lv_obj_create(root_);
+    lv_obj_set_size(gesture_, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_pos(gesture_, 0, kTopBarHeight);
+    lv_obj_set_style_bg_opa(gesture_, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(gesture_, 0, 0);
+    lv_obj_set_style_pad_all(gesture_, 0, 0);
+    lv_obj_set_clickable(gesture_, true);
+    lv_obj_set_scrollable(gesture_, false);
+    lv_obj_add_event_fn(gesture_, LV_EVENT_PRESSED, [this](lv_event_t *event) {
+        swiped_ = false;
+        lv_indev_t *indev = lv_event_get_indev(event);
+        if (indev) lv_indev_get_point(indev, &press_);
+    });
+    lv_obj_add_event_fn(gesture_, LV_EVENT_PRESSING, [this](lv_event_t *event) {
+        if (swiped_) return;
+        lv_indev_t *indev = lv_event_get_indev(event);
+        if (!indev) return;
+        lv_point_t point = {};
+        lv_indev_get_point(indev, &point);
+        const int32_t dx = point.x - press_.x;
+        const int32_t dy = point.y - press_.y;
+        if (std::abs(dy) >= 100 && std::abs(dy) > std::abs(dx)) {
+            if (dy > 0) {
+                swiped_ = true;
+                stop_voice();
+                screen_manager.pop();
+            }
+            return;
+        }
+    });
+    lv_obj_add_event_fn(gesture_, LV_EVENT_CLICKED, [this](lv_event_t *) {
+        if (swiped_) return;
+        speak_usage();
+    });
 }
 
 void BenbenClockScreen::onEnter() {
@@ -196,9 +295,10 @@ void BenbenClockScreen::onEnter() {
     tzset();
     update_time();
     update_bars();
+    layout_clock();
     clock_timer_ = lv_timer_create([](lv_timer_t *timer) {
         static_cast<BenbenClockScreen *>(lv_timer_get_user_data(timer))->update_time();
-    }, 500, this);
+    }, 250, this);
     refresh_timer_ = lv_timer_create([](lv_timer_t *timer) {
         auto *self = static_cast<BenbenClockScreen *>(lv_timer_get_user_data(timer));
         const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
@@ -220,6 +320,7 @@ void BenbenClockScreen::onExit() {
         refresh_timer_ = nullptr;
     }
     generation_.fetch_add(1);
+    stop_voice();
 }
 
 void BenbenClockScreen::start_fetch() {
@@ -284,31 +385,113 @@ void BenbenClockScreen::apply_snapshot(std::shared_ptr<Snapshot> snapshot) {
         tv.tv_sec = (time_t)snapshot_->epoch;
         settimeofday(&tv, nullptr);
     }
-    if (snapshot_ && snapshot_->ok) {
-        last_ok_ms_ = (uint32_t)(esp_timer_get_time() / 1000);
-        lv_obj_set_hidden(status_label_, true);
-    } else {
-        lv_label_set_text(status_label_, "Token usage unavailable");
-        lv_obj_set_hidden(status_label_, false);
-    }
+    if (snapshot_ && snapshot_->ok) last_ok_ms_ = (uint32_t)(esp_timer_get_time() / 1000);
     update_time();
     update_bars();
+    layout_clock();
 }
 
 void BenbenClockScreen::update_time() {
-    if (!time_label_) return;
+    if (!digit_label_[0]) return;
     const time_t now = time(nullptr);
     struct tm tmnow = {};
     localtime_r(&now, &tmnow);
-    char text[16];
+    char text[5];
     if (now > 1700000000) {
-        std::strftime(text, sizeof(text), "%H:%M", &tmnow);
+        std::strftime(text, sizeof(text), "%H%M", &tmnow);
     } else {
-        std::strcpy(text, "--:--");
+        std::strcpy(text, "----");
     }
-    if (std::strcmp(lv_label_get_text(time_label_), text) != 0) {
-        lv_label_set_text(time_label_, text);
+    if (std::memcmp(digits_, text, 4) != 0) {
+        std::memcpy(digits_, text, 4);
+        digits_[4] = '\0';
+        for (int i = 0; i < 4; i++) {
+            const char digit[2] = { digits_[i], '\0' };
+            lv_label_set_text(digit_label_[i], digit);
+        }
+        layout_clock();
     }
+    const bool known = now > 1700000000;
+    for (int i = 0; i < 4; i++) {
+        lv_obj_set_hidden(digit_label_[i], !known);
+    }
+    // The dot blinks on the wall clock: lit for a second, dark for a second
+    // (the P4X's colon — one second per state change, not a fast flicker).
+    const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+    const bool lit = ((now_ms / 1000) & 1) == 0;
+    if (dot_) lv_obj_set_hidden(dot_, !known || !lit);
+}
+
+void BenbenClockScreen::layout_clock() {
+    if (!digit_label_[0]) return;
+    const lv_font_t *font = clock_font();
+    const int panel_w = lv_obj_get_width(root_);
+    const int panel_h = lv_obj_get_height(root_);
+
+    const int cell = clock_cell_width(font);
+    const int dot_size = clock_dot_size(font);
+    const int total = 4 * cell + dot_size + 2 * kDotGap;
+    const int x0 = (panel_w - total) / 2;
+    const int line_height = static_cast<int>(font->line_height);
+    const int usage_top = panel_h - kUsageBottom - kUsageHeight;
+    const int top = kTopBarHeight + (usage_top - kTopBarHeight - line_height) / 2;
+
+    // The four cells: two for the hour, the dot, two for the minute.
+    const int cell_x[4] = {
+        x0,
+        x0 + cell,
+        x0 + 2 * cell + kDotGap + dot_size,
+        x0 + 3 * cell + 2 * kDotGap + dot_size,
+    };
+    int ink_left = x0;
+    int ink_right = x0 + total;
+    int ink_center = 0;
+    for (int i = 0; i < 4; i++) {
+        const GlyphInk ink = glyph_ink(font, digits_[i]);
+        const int dx = cell_x[i] + (cell - ink.advance) / 2;
+        lv_obj_set_pos(digit_label_[i], dx, top);
+        if (i == 0) {
+            ink_left = dx + ink.left;
+            ink_center = ink.center;
+        }
+        if (i == 3) ink_right = dx + ink.right;
+    }
+    // The dot, centred on the digits' ink.
+    if (dot_) {
+        lv_obj_set_size(dot_, dot_size, dot_size);
+        lv_obj_set_style_radius(dot_, dot_size / 2, 0);
+        lv_obj_set_pos(dot_, x0 + 2 * cell + kDotGap, top + ink_center - dot_size / 2);
+    }
+    if (voice_icon_) {
+        lv_obj_set_pos(voice_icon_, panel_w - 56, kTopBarHeight + 12);
+    }
+
+    // The token row: the first bar starts where the hour's ink starts, the
+    // last ends where the minute's ink ends, and the one between them sits
+    // in the middle (the P4X's rule).
+    if (usage_) {
+        lv_obj_set_pos(usage_, 0, usage_top);
+        lv_obj_set_size(usage_, LV_PCT(100), kUsageHeight);
+    }
+    const int span = ink_right - ink_left;
+    const int bar_width = span > 0 ? (span - kBarGap * 2) / 3 : 0;
+    bar_width_ = bar_width > 0 ? bar_width : 0;
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *col = lv_obj_get_parent(bar_name_[i]);
+        if (!col) continue;
+        int x = 0;
+        if (bar_width_ > 0) {
+            if (i == 0) x = ink_left;
+            else if (i == 1) x = ink_left + (span - bar_width_) / 2;
+            else x = ink_right - bar_width_;
+        }
+        lv_obj_set_pos(col, x, 0);
+        lv_obj_set_size(col, bar_width_ > 0 ? bar_width_ : 1, kUsageHeight);
+        lv_obj_align(bar_name_[i], LV_ALIGN_TOP_MID, 0, 0);
+        lv_obj_set_size(bar_track_[i], bar_width_ > 0 ? bar_width_ : 1, kBarHeight);
+        lv_obj_align(bar_track_[i], LV_ALIGN_BOTTOM_MID, 0, 0);
+    }
+    update_bars();
 }
 
 void BenbenClockScreen::update_bars() {
@@ -316,7 +499,9 @@ void BenbenClockScreen::update_bars() {
     for (int i = 0; i < 3; i++) {
         const bool has = snapshot_ && snapshot_->has[i];
         const int pct = has ? snapshot_->percent[i] : 0;
-        const int width = has ? std::max(14, (260 * std::max(0, std::min(100, pct))) / 100) : 0;
+        const int width = has ? std::max(kBarHeight,
+                                         (bar_width_ * std::max(0, std::min(100, pct))) / 100)
+                              : 0;
         lv_obj_set_width(bar_fill_[i], width);
         lv_obj_set_hidden(bar_fill_[i], !has);
         if (has) {
@@ -324,4 +509,108 @@ void BenbenClockScreen::update_bars() {
                                       lv_color_hex(pct >= 100 ? p.muted : p.accent), 0);
         }
     }
+}
+
+void BenbenClockScreen::speak_usage() {
+    if (voice_active_) {
+        stop_voice();
+        return;
+    }
+    voice_generation_.fetch_add(1);
+    voice_stop_.store(false);
+    voice_active_ = true;
+    update_voice_indicator();
+    auto self = std::static_pointer_cast<BenbenClockScreen>(shared_from_this());
+    auto *context = new VoiceContext{ self, voice_generation_.load() };
+#ifdef ESP_PLATFORM
+    const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
+        voice_task, "clock_voice", 16384, context, 2, nullptr, tskNO_AFFINITY,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    const BaseType_t created = xTaskCreate(voice_task, "clock_voice", 16384, context, 2, nullptr);
+#endif
+    if (created != pdPASS) {
+        delete context;
+        voice_active_ = false;
+        update_voice_indicator();
+    }
+}
+
+void BenbenClockScreen::stop_voice() {
+    voice_generation_.fetch_add(1);
+    voice_stop_.store(true);
+    audio_output_close();
+    voice_active_ = false;
+    update_voice_indicator();
+}
+
+void BenbenClockScreen::update_voice_indicator() {
+    if (!voice_icon_) return;
+    lv_obj_set_hidden(voice_icon_, !voice_active_);
+}
+
+void BenbenClockScreen::voice_task(void *arg) {
+    auto *context = static_cast<VoiceContext *>(arg);
+    auto weak = context->weak;
+    const uint32_t gen = context->generation;
+    delete context;
+    auto still_running = [weak, gen]() {
+        auto self = weak.lock();
+        return self && self->voice_generation_.load() == gen && !self->voice_stop_.load();
+    };
+    if (still_running()) vTaskDelay(pdMS_TO_TICKS(600));
+    if (still_running()) {
+        const esp_err_t err = audio_output_open(48000, 16, 2, AudioContent::Music);
+        if (err == ESP_OK) {
+            if (!still_running()) {
+                audio_output_close();
+            } else {
+                uint8_t pending[4] = {};
+                std::size_t pending_len = 0;
+                station::http_stream_binary(
+                    "/clock/voice",
+                    [still_running, &pending, &pending_len](uint8_t *data, std::size_t len) {
+                        if (!still_running()) return false;
+                        std::size_t offset = 0;
+                        if (pending_len > 0) {
+                            uint8_t frame[4] = {};
+                            for (std::size_t i = 0; i < pending_len; i++) frame[i] = pending[i];
+                            std::size_t fill = pending_len;
+                            while (fill < 4 && offset < len) frame[fill++] = data[offset++];
+                            if (fill < 4) {
+                                for (std::size_t i = 0; i < fill; i++) pending[i] = frame[i];
+                                pending_len = fill;
+                                return true;
+                            }
+                            if (audio_output_write(frame, 4) != ESP_OK) return false;
+                            pending_len = 0;
+                        }
+                        const std::size_t remaining = len - offset;
+                        const std::size_t aligned = remaining & ~static_cast<std::size_t>(3);
+                        if (aligned > 0 &&
+                            audio_output_write(data + offset, aligned) != ESP_OK) {
+                            return false;
+                        }
+                        offset += aligned;
+                        while (offset < len) pending[pending_len++] = data[offset++];
+                        return true;
+                    },
+                    120);
+                audio_output_close();
+            }
+        }
+    }
+    lv_lock();
+    lv_async_call([weak, gen] {
+        if (auto self = weak.lock(); self && self->voice_generation_.load() == gen) {
+            self->voice_active_ = false;
+            self->update_voice_indicator();
+        }
+    });
+    lv_unlock();
+#ifdef ESP_PLATFORM
+    vTaskDeleteWithCaps(nullptr);
+#else
+    vTaskDelete(nullptr);
+#endif
 }

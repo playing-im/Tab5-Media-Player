@@ -299,7 +299,7 @@
       "glyph_file": "fonts/cjk_glyphs.txt"
     },
     "agdasima_clock": {
-      "size": 320,
+      "size": 400,
       "bpp": 4,
       "font": "fonts/Agdasima-Bold.ttf",
       "glyph": [

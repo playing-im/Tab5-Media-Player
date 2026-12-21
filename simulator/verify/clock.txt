@@ -1,0 +1,44 @@
+# Simulator check for Benben's clock: the persona menu (avatar) -> Exit ->
+# the avatar chooser -> Benben, then the persona menu's Clock row.
+#
+# The clock screen draws HH:MM as four digit cells with a blinking dot
+# between them, the token row under the clock's ink, and answers a tap with
+# the spoken token usage. The station has to be reachable for the bars and
+# the voice; without it the screen still draws the clock.
+reset
+imu rot0
+wait 500
+settle
+# Persona menu (top-left avatar) -> Exit.
+tap 45 50
+settle
+tap 366 299
+settle
+# The avatar chooser -> Benben (the left card).
+tap 380 851
+wait 1500
+settle
+# Persona menu -> Clock.
+tap 45 50
+settle
+tap 150 299
+settle
+# Two captures a second apart: the dot is lit in one of them and dark in
+# the other (one second per state change, the P4X's colon rule).
+capture clock.jpg
+wait 1100
+capture clock_blink.jpg
+# A tap asks the host to speak the token usage.
+tap 360 639
+settle
+capture clock_voice.jpg
+# A swipe down leaves the clock for the videos behind it.
+down 200 640
+wait 200
+move 300 640
+wait 200
+move 420 640
+wait 200
+up 420 640
+settle
+capture clock_back.jpg
