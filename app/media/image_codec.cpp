@@ -1067,7 +1067,12 @@ std::shared_ptr<ImagePixels> image_from_packed_yuv(const PackedYuvImage &image, 
 }
 
 std::size_t image_encode_bound(uint16_t width, uint16_t height) {
+#ifdef ESP_PLATFORM
     return align_up((std::size_t)width * height + 8192);
+#else
+    /* The host JPEG encoder's worst-case bound is 6 bytes/pixel + 1024. */
+    return align_up((std::size_t)width * height * 6 + 1024);
+#endif
 }
 
 #ifdef ESP_PLATFORM
@@ -1131,6 +1136,14 @@ bool image_encode(const ImagePixels &pixels,
     return stored;
 }
 
+void image_encoder_release() {
+    CodecLock codec;
+    if (s_encoder) {
+        jpeg_del_encoder_engine(s_encoder);
+        s_encoder = nullptr;
+    }
+}
+
 #else
 
 bool image_encode_into(const ImagePixels &pixels, uint8_t *dst, std::size_t capacity,
@@ -1170,6 +1183,8 @@ bool image_encode(const ImagePixels &pixels,
     heap_caps_free(buffer);
     return stored;
 }
+
+void image_encoder_release() {}
 
 #endif
 

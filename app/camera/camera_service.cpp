@@ -92,7 +92,12 @@ bool run_stream_snap() {
         harness_reply("ERR camera snap task");
         return true;
     }
-    xSemaphoreTake(ctx->done, pdMS_TO_TICKS(15000));
+    if (xSemaphoreTake(ctx->done, pdMS_TO_TICKS(15000)) != pdTRUE) {
+        // The snapshot task still owns `ctx` if it has not finished; leaking
+        // this small context is safer than freeing it under a running task.
+        harness_reply("ERR camera snap timeout");
+        return true;
+    }
     if (!ctx->ok) {
         harness_reply("ERR camera snap %s", ctx->error[0] ? ctx->error : "timeout");
         vSemaphoreDelete(ctx->done);

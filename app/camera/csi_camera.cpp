@@ -200,7 +200,9 @@ bool CsiCamera::open(std::string *error) {
     req.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     req.memory = V4L2_MEMORY_MMAP;
     if (ioctl(fd_, VIDIOC_REQBUFS, &req) != 0 || req.count == 0) {
-        ESP_LOGE(kTAG, "REQBUFS failed: %s", strerror(errno));
+        ESP_LOGE(kTAG, "REQBUFS failed: %s (psram free=%u largest=%u)", strerror(errno),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
         if (error) *error = "VIDIOC_REQBUFS failed";
         close();
         return false;
@@ -362,6 +364,9 @@ bool CsiCamera::snapshot(uint8_t **jpeg, size_t *jpeg_len, std::string *error) {
     }
     size_t jpeg_bytes = 0;
     const bool ok = image_encode_into(pixels, out, capacity, &jpeg_bytes);
+    // Snapshots are occasional; release the JPEG engine's PSRAM so repeated
+    // preview/snapshot sessions do not fragment the camera buffer space.
+    image_encoder_release();
     release(frame);
     if (!ok || jpeg_bytes == 0) {
         heap_caps_free(out);

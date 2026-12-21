@@ -26,6 +26,7 @@ private:
     };
 
     static void capture_task(void *arg);
+    void release_buffers();
     void present_frame();
     void set_message(const std::string &text);
     void request_snapshot();
@@ -44,7 +45,7 @@ private:
     std::atomic<bool> stop_{ false };
     std::atomic<bool> update_pending_{ false };
     std::atomic<bool> snap_requested_{ false };
-    bool task_running_ = false;
+    std::atomic<bool> task_running_{ false };
 };
 
 #endif  // ESP_PLATFORM

@@ -1,0 +1,21 @@
+# Physical Tab5 camera smoke test: sensor probe, preview, Snap, stop, voice status.
+reset
+imu rot0
+wait 1500
+settle 4000
+camera probe
+camera preview
+wait 3500
+settle 2000
+capture camera_preview.jpg
+tap 36 60
+wait 2300
+capture camera_snapshot_message.jpg
+wait 2500
+capture camera_preview_after_snap.jpg
+voice
+camera stop
+wait 3000
+settle 2000
+capture camera_shelf.jpg
+voice

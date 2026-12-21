@@ -101,6 +101,9 @@ bool image_encode(const ImagePixels &pixels,
    no second full-size buffer is allocated. */
 bool image_encode_into(const ImagePixels &pixels, uint8_t *dst, std::size_t capacity,
                        std::size_t *written);
+/* Releases the lazily created JPEG encoder engine (about 1 MB PSRAM on the
+   device); the next encode recreates it. */
+void image_encoder_release();
 
 void image_codec_init();
 void image_codec_close();
