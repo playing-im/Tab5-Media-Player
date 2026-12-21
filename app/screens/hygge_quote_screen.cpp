@@ -4,6 +4,7 @@
 #include "audio/audio_output.hpp"
 #include "lvgl.hpp"
 #include "resources.h"
+#include "quote_cache.hpp"
 #include "screen_manager.hpp"
 #include "settings.hpp"
 #include "station_client.hpp"
@@ -329,6 +330,7 @@ void HyggeQuoteScreen::fetch_task(void *arg) {
 
     const std::string path = "/quote?offset=" + std::to_string(offset) + "&theme=" + theme;
     std::shared_ptr<QuoteImage> image;
+    SlotLayout layout;
     uint8_t *buffer = alloc_quote(kQuoteBytes);
     if (buffer) {
         size_t written = 0;
@@ -336,30 +338,47 @@ void HyggeQuoteScreen::fetch_task(void *arg) {
             written == kQuoteBytes) {
             image = std::make_shared<QuoteImage>();
             image->data = buffer;
-        } else {
-            free_quote(buffer);
-        }
-    }
-    SlotLayout layout;
-    if (image) {
-        const std::string layout_path =
-            "/quote/layout?offset=" + std::to_string(offset) + "&theme=" + theme;
-        std::string body;
-        if (station::http_call("GET", layout_path.c_str(), nullptr, &body)) {
-            const std::size_t slot_at = body.find("\"slot\"");
-            if (slot_at != std::string::npos) {
-                const std::string slot = body.substr(slot_at);
-                const int x = json_int(slot, "x", -1);
-                const int y = json_int(slot, "y", -1);
-                const int w = json_int(slot, "w", 0);
-                const int h = json_int(slot, "h", 0);
-                if (x >= 0 && y >= 0 && w > 0 && h > 0) {
-                    layout.x = x;
-                    layout.y = y;
-                    layout.w = w;
-                    layout.h = h;
-                    layout.valid = true;
+            const std::string layout_path =
+                "/quote/layout?offset=" + std::to_string(offset) + "&theme=" + theme;
+            std::string body;
+            if (station::http_call("GET", layout_path.c_str(), nullptr, &body)) {
+                const std::size_t slot_at = body.find("\"slot\"");
+                if (slot_at != std::string::npos) {
+                    const std::string slot = body.substr(slot_at);
+                    const int x = json_int(slot, "x", -1);
+                    const int y = json_int(slot, "y", -1);
+                    const int w = json_int(slot, "w", 0);
+                    const int h = json_int(slot, "h", 0);
+                    if (x >= 0 && y >= 0 && w > 0 && h > 0) {
+                        layout.x = x;
+                        layout.y = y;
+                        layout.w = w;
+                        layout.h = h;
+                        layout.valid = true;
+                    }
                 }
+            }
+            QuoteCacheSlot cached;
+            cached.x = layout.x;
+            cached.y = layout.y;
+            cached.w = layout.w;
+            cached.h = layout.h;
+            cached.valid = layout.valid;
+            quote_cache_save(offset, theme, buffer, kQuoteBytes, cached);
+        } else {
+            // The station is gone: fall back to the cached copy of today's
+            // quote poster (prefetched while the station was reachable).
+            QuoteCacheSlot cached;
+            if (quote_cache_load(offset, theme, buffer, kQuoteBytes, cached)) {
+                image = std::make_shared<QuoteImage>();
+                image->data = buffer;
+                layout.x = cached.x;
+                layout.y = cached.y;
+                layout.w = cached.w;
+                layout.h = cached.h;
+                layout.valid = cached.valid;
+            } else {
+                free_quote(buffer);
             }
         }
     }

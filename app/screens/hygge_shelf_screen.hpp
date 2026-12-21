@@ -62,6 +62,11 @@ private:
         std::weak_ptr<HyggeShelfScreen> weak;
     };
 
+    struct QuotePrefetchContext {
+        std::weak_ptr<HyggeShelfScreen> weak;
+        std::string theme;
+    };
+
     struct Palette {
         uint32_t bg;
         uint32_t card;
@@ -79,6 +84,8 @@ private:
     void schedule_health_check();
     void finish_health_check(bool healthy);
     static void health_task(void *arg);
+    void schedule_quote_prefetch();
+    static void quote_prefetch_task(void *arg);
     static void attach_poster(Item &item, uint16_t width, uint16_t height);
     void rebuild_list();
     void rebuild_toolbar();
@@ -147,6 +154,7 @@ private:
     lv_timer_t *health_timer_ = nullptr;
     bool error_bubble_shown_ = false;
     bool health_checking_ = false;
+    bool quote_prefetching_ = false;
     std::string shown_error_;
     std::string health_error_;
 };

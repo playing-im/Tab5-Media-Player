@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 #include "screen.hpp"
+#include "listening_loader.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -108,6 +109,7 @@ private:
     void update_progress();
     void set_status(const char *text);
     void fallback_to_default();
+    void update_loader();
 
     lv_obj_t *list_panel_ = nullptr;
     lv_obj_t *list_ = nullptr;
@@ -119,6 +121,7 @@ private:
     lv_obj_t *cover_slot_ = nullptr;
     lv_obj_t *image_ = nullptr;
     lv_obj_t *gesture_ = nullptr;
+    ListeningLoader loader_;
     lv_obj_t *time_row_ = nullptr;
     lv_obj_t *progress_track_ = nullptr;
     lv_obj_t *progress_fill_ = nullptr;
@@ -145,6 +148,9 @@ private:
     std::atomic<bool> state_fetching_{ false };
     int station_failures_ = 0;
     bool fallback_done_ = false;
+    bool initial_state_handled_ = false;
+    bool state_error_ = false;
+    std::atomic<bool> audio_started_{ false };
     std::string desired_cover_key_;
     std::string requested_cover_key_;
     std::string shown_cover_key_;

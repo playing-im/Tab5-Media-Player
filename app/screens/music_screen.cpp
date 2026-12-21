@@ -358,7 +358,8 @@ void MusicScreen::build() {
     lv_obj_set_style_text_align(message_label_, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(message_label_, body_font(), 0);
     lv_obj_set_style_text_color(message_label_, lv_color_hex(p.accent), 0);
-    lv_label_set_text(message_label_, "Loading music...");
+    lv_label_set_text(message_label_, "");
+    lv_obj_set_hidden(message_label_, true);
     lv_obj_set_clickable(message_label_, false);
     lv_obj_t *right_col = lv_obj_create(info);
     lv_obj_remove_style_all(right_col);
@@ -456,6 +457,13 @@ void MusicScreen::build() {
         if (swiped_ || !station_ok_) return;
         send_control("playpause");
     });
+
+    // Full-screen loading state, laid out like the shelf's Watching loader:
+    // mark, brand line, progress bar and caption centred on the panel.
+    loader_ = listening_loader_create(root_, p.bg, p.text, p.muted, p.accent, true);
+    lv_obj_set_size(loader_.root, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_floating(loader_.root, true);
+    lv_obj_align(loader_.root, LV_ALIGN_CENTER, 0, 0);
 }
 
 void MusicScreen::onEnter() {
@@ -477,11 +485,13 @@ void MusicScreen::onEnter() {
     } else {
         lv_timer_resume(progress_timer_);
     }
-    // Opening Music never auto-plays: pause any lingering station playback,
-    // then let control_task poll state once the pause has landed. The pause
-    // is silent: a source that refuses it (Roon, not wired yet) must not
-    // shout at the user.
-    send_control("pause", -1, true);
+    // Opening Music never auto-plays: the first state fetch below decides
+    // how to handle a lingering local listening player (silent pause) while
+    // leaving Roon playback alone.
+    initial_state_handled_ = false;
+    state_error_ = false;
+    schedule_state();
+    update_loader();
 }
 
 void MusicScreen::onExit() {
@@ -498,6 +508,7 @@ void MusicScreen::onExit() {
         progress_timer_ = nullptr;
     }
     stop_audio();
+    listening_loader_set_active(loader_, false);
     audio_output_apply_volume(saved_volume_);
 }
 
@@ -551,8 +562,10 @@ void MusicScreen::finish_state(bool ok, const std::string &body) {
     if (!ok) {
         station_ok_ = false;
         have_state_ = false;
+        state_error_ = true;
         if (audio_active_.load()) stop_audio();
         update_progress();
+        update_loader();
         set_status("Station unavailable");
         if (++station_failures_ >= 3) {
             fallback_to_default();
@@ -587,16 +600,30 @@ void MusicScreen::finish_state(bool ok, const std::string &body) {
     if (!state.ok) {
         station_ok_ = false;
         have_state_ = false;
+        state_error_ = true;
         if (audio_active_.load()) stop_audio();
         update_progress();
+        update_loader();
         set_status(state.message.empty() ? "Music unavailable" : state.message.c_str());
         if (++station_failures_ >= 3) {
             fallback_to_default();
         }
         return;
     }
+    if (!initial_state_handled_) {
+        initial_state_handled_ = true;
+        if (state.source == "listening" && state.should_play) {
+            // Opening Music must not auto-play the station's local listening
+            // player: freeze it paused and ask the station to pause silently;
+            // Roon keeps playing (it plays in its own zone, not on Tab5).
+            state.state = "paused";
+            state.should_play = false;
+            send_control("pause", -1, true);
+        }
+    }
     station_failures_ = 0;
     station_ok_ = true;
+    state_error_ = false;
     apply_state(state);
 }
 
@@ -642,6 +669,7 @@ void MusicScreen::apply_state(const State &state) {
         stop_audio();
     }
     update_progress();
+    update_loader();
 }
 
 void MusicScreen::rebuild_queue() {
@@ -835,13 +863,16 @@ void MusicScreen::apply_cover(std::shared_ptr<CoverImage> image, const std::stri
     lv_image_set_src(image_, &dsc_);
     lv_obj_set_pos(image_, (kRightContent - kCoverSize) / 2, 0);
     lv_obj_set_hidden(image_, false);
+    update_loader();
 }
 
 void MusicScreen::start_audio(const State &state) {
     audio_stop_.store(false);
     const uint32_t gen = audio_generation_.fetch_add(1) + 1;
     audio_track_id_ = state.track_id;
+    audio_started_.store(false);
     audio_active_.store(true);
+    update_loader();
     auto self = std::static_pointer_cast<MusicScreen>(shared_from_this());
     auto *context = new AudioTaskContext{
         self, gen, state.track_id, state.position, state.volume,
@@ -891,6 +922,12 @@ void MusicScreen::audio_task(void *arg) {
         audio_output_apply_volume(volume);
         return true;
     };
+    bool waited_heard = false;
+    auto note_written = [&]() {
+        if (waited_heard) return;
+        waited_heard = true;
+        if (auto self = weak.lock()) self->audio_started_.store(true);
+    };
     auto emit = [&](const uint8_t *data, std::size_t len) -> bool {
         std::size_t i = 0;
         if (pending_len > 0) {
@@ -898,6 +935,7 @@ void MusicScreen::audio_task(void *arg) {
             if (pending_len == 4) {
                 if (audio_output_write(pending, 4) != ESP_OK) return false;
                 pending_len = 0;
+                note_written();
             }
         }
         const std::size_t aligned = ((len - i) / 4) * 4;
@@ -906,6 +944,7 @@ void MusicScreen::audio_task(void *arg) {
                 return false;
             }
             i += aligned;
+            note_written();
         }
         while (i < len && pending_len < 4) pending[pending_len++] = data[i++];
         return true;
@@ -1026,6 +1065,7 @@ void MusicScreen::control_task(void *arg) {
 }
 
 void MusicScreen::update_progress() {
+    update_loader();
     if (!progress_track_ || !time_row_) return;
     const bool problem = !station_ok_;
     const bool resting = have_state_ && !problem && state_.source == "schedule";
@@ -1080,6 +1120,21 @@ void MusicScreen::fallback_to_default() {
     } else {
         screen_manager.push(std::make_shared<HyggeQuoteScreen>());
     }
+}
+
+void MusicScreen::update_loader() {
+    if (!loader_.root) return;
+    bool loading = false;
+    if (!state_error_) {
+        if (!have_state_ || !station_ok_) {
+            loading = true;
+        } else if (state_.source == "roon") {
+            loading = state_.state == "loading" || cover_fetching_.load();
+        } else if (state_.source == "listening") {
+            loading = state_.should_play && audio_active_.load() && !audio_started_.load();
+        }
+    }
+    listening_loader_set_active(loader_, loading);
 }
 
 void MusicScreen::set_status(const char *text) {

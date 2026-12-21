@@ -7,9 +7,11 @@
 #include "hygge_quote_screen.hpp"
 #include "live_stream_screen.hpp"
 #include "music_screen.hpp"
+#include "quote_cache.hpp"
 #include "resources.h"
 #include "screen_manager.hpp"
 #include "settings.hpp"
+#include "station_client.hpp"
 #include "ui_font.hpp"
 #include "wifi_manager.hpp"
 #include "freertos/FreeRTOS.h"
@@ -436,6 +438,7 @@ void HyggeShelfScreen::toggle_theme() {
     settings_commit();
     apply_theme();
     rebuild_list();
+    schedule_quote_prefetch();
 }
 
 void HyggeShelfScreen::onEnter() {
@@ -448,6 +451,7 @@ void HyggeShelfScreen::onEnter() {
         schedule_health_check();
     }
     rebuild_list();
+    schedule_quote_prefetch();
 }
 
 void HyggeShelfScreen::onAppear() {
@@ -677,6 +681,90 @@ void HyggeShelfScreen::health_task(void *arg) {
 #endif
 }
 
+void HyggeShelfScreen::schedule_quote_prefetch() {
+    const std::string theme = settings_shelf_dark() ? "dark" : "light";
+    if (quote_cache_has(0, theme) || quote_prefetching_) return;
+    quote_prefetching_ = true;
+    auto self = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
+    auto *context = new QuotePrefetchContext{ self, theme };
+#ifdef ESP_PLATFORM
+    const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
+        quote_prefetch_task, "quote_prefetch", 12288, context, 1, nullptr, tskNO_AFFINITY,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    const BaseType_t created =
+        xTaskCreate(quote_prefetch_task, "quote_prefetch", 12288, context, 1, nullptr);
+#endif
+    if (created != pdPASS) {
+        delete context;
+        quote_prefetching_ = false;
+    }
+}
+
+void HyggeShelfScreen::quote_prefetch_task(void *arg) {
+    auto *context = static_cast<QuotePrefetchContext *>(arg);
+    const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
+    const std::string theme = context->theme;
+    delete context;
+    constexpr size_t kQuoteBytes = static_cast<size_t>(1280) * 720 * 2;
+    uint8_t *buffer = nullptr;
+#ifdef ESP_PLATFORM
+    buffer = static_cast<uint8_t *>(
+        heap_caps_malloc(kQuoteBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+#else
+    buffer = static_cast<uint8_t *>(std::malloc(kQuoteBytes));
+#endif
+    if (buffer) {
+        const std::string path = "/quote?offset=0&theme=" + theme;
+        size_t written = 0;
+        if (station::http_get_binary(path.c_str(), buffer, kQuoteBytes, &written) &&
+            written == kQuoteBytes) {
+            QuoteCacheSlot slot;
+            std::string body;
+            const std::string layout_path = "/quote/layout?offset=0&theme=" + theme;
+            if (http_call("GET", layout_path.c_str(), nullptr, &body)) {
+                const std::size_t slot_at = body.find("\"slot\"");
+                if (slot_at != std::string::npos) {
+                    const std::string part = body.substr(slot_at);
+                    auto value_of = [&part](const char *key, int fallback) -> int {
+                        const std::string needle = std::string("\"") + key + "\":";
+                        const std::size_t at = part.find(needle);
+                        if (at == std::string::npos) return fallback;
+                        return std::atoi(part.c_str() + at + needle.size());
+                    };
+                    const int x = value_of("x", -1);
+                    const int y = value_of("y", -1);
+                    const int w = value_of("w", 0);
+                    const int h = value_of("h", 0);
+                    if (x >= 0 && y >= 0 && w > 0 && h > 0) {
+                        slot.x = x;
+                        slot.y = y;
+                        slot.w = w;
+                        slot.h = h;
+                        slot.valid = true;
+                    }
+                }
+            }
+            quote_cache_save(0, theme, buffer, kQuoteBytes, slot);
+        }
+#ifdef ESP_PLATFORM
+        heap_caps_free(buffer);
+#else
+        std::free(buffer);
+#endif
+    }
+    lv_lock();
+    lv_async_call([weak] {
+        if (auto self = weak.lock()) self->quote_prefetching_ = false;
+    });
+    lv_unlock();
+#ifdef ESP_PLATFORM
+    vTaskDeleteWithCaps(nullptr);
+#else
+    vTaskDelete(nullptr);
+#endif
+}
+
 void HyggeShelfScreen::schedule_health_check() {
     if (health_checking_) return;
     health_checking_ = true;
@@ -700,6 +788,7 @@ void HyggeShelfScreen::finish_health_check(bool healthy) {
     health_checking_ = false;
     if (!health_timer_) return;
     if (healthy) {
+        schedule_quote_prefetch();
         if (health_error_.empty()) return;
         health_error_.clear();
         if (status_.rfind("Station unavailable", 0) == 0) status_.clear();

@@ -759,7 +759,17 @@ divider above).
 ### Hygge music mode
 
 The Hygge persona's **Music** row pushes `MusicScreen` (no idle takeover in
-v1). The screen is a two-pane 1280×720 surface. The light theme follows the stone scale app-wide: in Music the left pane is
+v1). The screen is a two-pane 1280×720 surface. While a track is loading (the first state fetch, Roon `loading` or its cover
+still being fetched, or the local listening player buffering before its first
+PCM write) the cover area shows `ListeningLoader`: listening.im's five-bar
+waving mark (geometry, keyframes and CSS ease-in-out ported from
+`shared/firmware/src/listening_mark.cpp`), laid out like WatchingLoader (mark,
+"I'm Listening", indeterminate bar, "Loading…"). Opening sends a silent
+pause only for a lingering local listening player; Roon playback is left
+alone. Today's quote poster is prefetched by the shelf into a PSRAM cache per
+theme and rendered by the quote screen when the station is unreachable.
+
+The light theme follows the stone scale app-wide: in Music the left pane is
 stone-300 with white playlist cards and stone-300 number tiles, and the right
 pane is white with a stone-300 progress track; other light screens use a
 stone-300 page background so white cards stay distinct (stone-900/600 text). The shelf-embedded Settings screen's top-left back label
