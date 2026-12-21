@@ -45,20 +45,27 @@ static void test_header() {
 }
 
 static void test_clock() {
+    // The clock anchors on the first packet it sees: the due time of every
+    // later packet is that anchor plus the initial delay plus the distance
+    // from the first packet's PTS. The delay itself is a tuning knob, so the
+    // expectations follow it instead of hard-coding a number that goes stale
+    // the moment somebody changes it.
+    const int64_t delay = live_stream::kInitialDelayUs;
     Clock clock;
-    assert(clock.due_us(5000000, 1000000) == 1100000);
-    assert(clock.due_us(5033333, 1010000) == 1133333);
-    assert(clock.due_us(4990000, 1020000) == 1090000);
+    assert(clock.due_us(5000000, 1000000) == 1000000 + delay);
+    assert(clock.due_us(5033333, 1010000) == 1000000 + delay + 33333);
+    assert(clock.due_us(4990000, 1020000) == 1000000 + delay - 10000);
 
     clock.reset();
-    assert(clock.due_us(9000000, 2000000) == 2100000);
-    assert(clock.due_us(9000000, 3000000) == 2100000);
+    assert(clock.due_us(9000000, 2000000) == 2000000 + delay);
+    // The anchor sticks: a late packet does not move the schedule.
+    assert(clock.due_us(9000000, 3000000) == 2000000 + delay);
 
     clock.reset();
     const int64_t due = clock.due_us(0, 100);
     const int64_t saturated = clock.due_us(std::numeric_limits<uint64_t>::max(), 100);
     assert(saturated == std::numeric_limits<int64_t>::max());
-    assert(due == 100100);
+    assert(due == 100 + delay);
 }
 
 int main() {

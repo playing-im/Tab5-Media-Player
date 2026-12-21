@@ -1,27 +1,28 @@
-# Simulator live-feed check: fake Wi-Fi connected, then host connects on 127.0.0.1:5088.
+# Simulator live-feed check: fake Wi-Fi connected, then the Live Stream
+# screen from the persona menu. The screen waits for the host on TCP 5088,
+# so the loader with its caption stays on screen.
+#
+# The simulator fixture (simulator/nvs_data.toml, not tracked) must have the
+# Wi-Fi enabled and a saved SSID, otherwise the screen reports "Wi-Fi is off"
+# and never shows the loader.
 reset
 imu rot0
-wait 500
+wait 3000
 settle
+# The fake Wi-Fi commands only register once the app is up, so they come
+# after the reset; the fixture's saved SSID is what connects at boot.
 wifi-aps TestNet:-40:0
 wifi-connect-result Ok
-# Home v2.2.0: Wi-Fi is the last Settings row.
-tap 360 796
-settle
-tap 630 191
+# Persona menu (top-left avatar) -> Settings.
+tap 45 45
 wait 1500
 settle
-tap 360 388
-wait 300
-tap 497 449
-wait 1500
+tap 270 340
+wait 2500
 settle
-capture live_wifi_connected.jpg
-tap 40 40
-settle
-# Network section: Live Stream is below AirPlay Receiver.
-tap 360 472
-wait 1500
+# Settings -> Network section -> Live Stream.
+tap 450 1100
+wait 2500
 settle
 capture live_listening.jpg
 wait 4000
