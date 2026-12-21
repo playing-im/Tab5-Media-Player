@@ -357,7 +357,7 @@ void MusicScreen::build() {
 
     lv_obj_t *info = lv_obj_create(panel);
     lv_obj_remove_style_all(info);
-    lv_obj_set_size(info, kRightContent, 72);
+    lv_obj_set_size(info, kCoverSize, 72);
     lv_obj_set_flex_flow(info, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(info, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -365,17 +365,17 @@ void MusicScreen::build() {
     lv_obj_set_scrollable(info, false);
     lv_obj_set_clickable(info, false);
     title_label_ = lv_label_create(info);
-    lv_obj_set_size(title_label_, kRightContent, LV_SIZE_CONTENT);
+    lv_obj_set_size(title_label_, kCoverSize, LV_SIZE_CONTENT);
     lv_label_set_long_mode(title_label_, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_align(title_label_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_align(title_label_, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_set_style_text_font(title_label_, title_font(), 0);
     lv_obj_set_style_text_color(title_label_, lv_color_hex(p.text), 0);
     lv_label_set_text(title_label_, "");
     lv_obj_set_clickable(title_label_, false);
     artist_label_ = lv_label_create(info);
-    lv_obj_set_size(artist_label_, kRightContent, LV_SIZE_CONTENT);
+    lv_obj_set_size(artist_label_, kCoverSize, LV_SIZE_CONTENT);
     lv_label_set_long_mode(artist_label_, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_align(artist_label_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_align(artist_label_, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_style_text_font(artist_label_, body_font(), 0);
     lv_obj_set_style_text_color(artist_label_, lv_color_hex(p.muted), 0);
     lv_label_set_text(artist_label_, "");
@@ -447,7 +447,9 @@ void MusicScreen::onEnter() {
     } else {
         lv_timer_resume(progress_timer_);
     }
-    schedule_state();
+    // Opening Music never auto-plays: pause any lingering station playback,
+    // then let control_task poll state once the pause has landed.
+    send_control("pause");
 }
 
 void MusicScreen::onExit() {
