@@ -538,30 +538,36 @@ void MusicScreen::schedule_state() {
 }
 
 void MusicScreen::state_task(void *arg) {
-    auto *context = static_cast<StateTaskContext *>(arg);
-    const std::weak_ptr<MusicScreen> weak = context->weak;
-    const uint32_t gen = context->generation;
-    const uint32_t serial = context->serial;
-    const std::string theme = context->theme;
-    delete context;
-    const std::string path = "/music/state?mode=listening&theme=" + theme;
-    std::string body;
-    const bool ok = station::http_call("GET", path.c_str(), nullptr, &body);
-    lv_lock();
-    lv_async_call([weak, gen, serial, ok, body] {
-        if (auto self = weak.lock();
-            self && self->generation_.load() == gen && self->state_serial_.load() == serial) {
-            self->state_fetching_.store(false);
-            self->finish_state(ok, body);
-        }
-    });
-    lv_unlock();
+    // Run the body in a scope so local C++ destructors execute before the task exits.
+    auto run = [](void *arg) {
+
+        auto *context = static_cast<StateTaskContext *>(arg);
+        const std::weak_ptr<MusicScreen> weak = context->weak;
+        const uint32_t gen = context->generation;
+        const uint32_t serial = context->serial;
+        const std::string theme = context->theme;
+        delete context;
+        const std::string path = "/music/state?mode=listening&theme=" + theme;
+        std::string body;
+        const bool ok = station::http_call("GET", path.c_str(), nullptr, &body);
+        lv_lock();
+        lv_async_call([weak, gen, serial, ok, body] {
+            if (auto self = weak.lock();
+                self && self->generation_.load() == gen && self->state_serial_.load() == serial) {
+                self->state_fetching_.store(false);
+                self->finish_state(ok, body);
+            }
+        });
+        lv_unlock();
+    };
+    run(arg);
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else
     vTaskDelete(nullptr);
 #endif
 }
+
 
 void MusicScreen::finish_state(bool ok, const std::string &body) {
     if (!ok) {
@@ -813,40 +819,46 @@ void MusicScreen::schedule_cover(const std::string &key) {
 }
 
 void MusicScreen::cover_task(void *arg) {
-    auto *context = static_cast<CoverTaskContext *>(arg);
-    const std::weak_ptr<MusicScreen> weak = context->weak;
-    const uint32_t gen = context->generation;
-    const std::string key = context->key;
-    const std::string theme = context->theme;
-    delete context;
-    const std::string path = "/music/cover?key=" + key + "&theme=" + theme;
-    std::shared_ptr<CoverImage> image;
-    uint8_t *buffer = alloc_cover(kCoverBytes);
-    if (buffer) {
-        size_t written = 0;
-        if (station::http_get_binary(path.c_str(), buffer, kCoverBytes, &written) &&
-            written == kCoverBytes) {
-            image = std::make_shared<CoverImage>();
-            image->data = buffer;
-        } else {
-            free_cover(buffer);
-        }
-    }
-    lv_lock();
-    lv_async_call([weak, gen, image, key] {
-        if (auto self = weak.lock(); self && self->cover_generation_.load() == gen) {
-            self->cover_fetching_.store(false);
-            self->requested_cover_key_.clear();
-            if (image) {
-                self->shown_cover_key_ = key;
-                self->failed_cover_key_.clear();
-                self->apply_cover(image, key);
+    // Run the body in a scope so local shared_ptr/string destructors execute
+    // before vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+
+        auto *context = static_cast<CoverTaskContext *>(arg);
+        const std::weak_ptr<MusicScreen> weak = context->weak;
+        const uint32_t gen = context->generation;
+        const std::string key = context->key;
+        const std::string theme = context->theme;
+        delete context;
+        const std::string path = "/music/cover?key=" + key + "&theme=" + theme;
+        std::shared_ptr<CoverImage> image;
+        uint8_t *buffer = alloc_cover(kCoverBytes);
+        if (buffer) {
+            size_t written = 0;
+            if (station::http_get_binary(path.c_str(), buffer, kCoverBytes, &written) &&
+                written == kCoverBytes) {
+                image = std::make_shared<CoverImage>();
+                image->data = buffer;
             } else {
-                self->failed_cover_key_ = key;
+                free_cover(buffer);
             }
         }
-    });
-    lv_unlock();
+        lv_lock();
+        lv_async_call([weak, gen, image, key] {
+            if (auto self = weak.lock(); self && self->cover_generation_.load() == gen) {
+                self->cover_fetching_.store(false);
+                self->requested_cover_key_.clear();
+                if (image) {
+                    self->shown_cover_key_ = key;
+                    self->failed_cover_key_.clear();
+                    self->apply_cover(image, key);
+                } else {
+                    self->failed_cover_key_ = key;
+                }
+            }
+        });
+        lv_unlock();
+    };
+    run(arg);
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else
@@ -1019,46 +1031,52 @@ void MusicScreen::send_control(const char *control, int index, bool silent) {
 }
 
 void MusicScreen::control_task(void *arg) {
-    auto *context = static_cast<ControlTaskContext *>(arg);
-    const std::weak_ptr<MusicScreen> weak = context->weak;
-    const std::string control = context->control;
-    const std::string mode = context->mode;
-    const std::string theme = context->theme;
-    const int index = context->index;
-    const bool silent = context->silent;
-    delete context;
-    std::string body = "{\"control\":\"" + control + "\",\"mode\":\"" + mode +
-                       "\",\"theme\":\"" + theme + "\"";
-    if (index >= 0) body += ",\"index\":" + std::to_string(index);
-    body += "}";
-    std::string response;
-    station::http_call("POST", "/music/control", body.c_str(), &response);
-    const std::string state_body = json_object_field(response, "state");
-    const std::string error = silent ? std::string() : json_string(response, "error");
-    lv_lock();
-    lv_async_call([weak, state_body, error] {
-        if (auto self = weak.lock(); self && self->state_timer_) {
-            // The control response may already carry the new state: apply it
-            // immediately, drop any in-flight poll that started before the
-            // change, and always start a fresh poll — otherwise the dropped
-            // poll would leave state_fetching_ set and the screen would stop
-            // updating for good.
-            self->state_serial_.fetch_add(1);
-            self->state_fetching_.store(false);
-            if (!state_body.empty()) {
-                self->finish_state(true, state_body);
+    // Run the body in a scope so local C++ destructors execute before the task exits.
+    auto run = [](void *arg) {
+
+        auto *context = static_cast<ControlTaskContext *>(arg);
+        const std::weak_ptr<MusicScreen> weak = context->weak;
+        const std::string control = context->control;
+        const std::string mode = context->mode;
+        const std::string theme = context->theme;
+        const int index = context->index;
+        const bool silent = context->silent;
+        delete context;
+        std::string body = "{\"control\":\"" + control + "\",\"mode\":\"" + mode +
+                           "\",\"theme\":\"" + theme + "\"";
+        if (index >= 0) body += ",\"index\":" + std::to_string(index);
+        body += "}";
+        std::string response;
+        station::http_call("POST", "/music/control", body.c_str(), &response);
+        const std::string state_body = json_object_field(response, "state");
+        const std::string error = silent ? std::string() : json_string(response, "error");
+        lv_lock();
+        lv_async_call([weak, state_body, error] {
+            if (auto self = weak.lock(); self && self->state_timer_) {
+                // The control response may already carry the new state: apply it
+                // immediately, drop any in-flight poll that started before the
+                // change, and always start a fresh poll — otherwise the dropped
+                // poll would leave state_fetching_ set and the screen would stop
+                // updating for good.
+                self->state_serial_.fetch_add(1);
+                self->state_fetching_.store(false);
+                if (!state_body.empty()) {
+                    self->finish_state(true, state_body);
+                }
+                self->control_message_ = error;
+                self->schedule_state();
             }
-            self->control_message_ = error;
-            self->schedule_state();
-        }
-    });
-    lv_unlock();
+        });
+        lv_unlock();
+    };
+    run(arg);
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else
     vTaskDelete(nullptr);
 #endif
 }
+
 
 void MusicScreen::update_progress() {
     update_loader();

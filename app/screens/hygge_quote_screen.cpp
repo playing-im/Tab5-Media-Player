@@ -218,69 +218,74 @@ void HyggeQuoteScreen::stop_voice() {
 }
 
 void HyggeQuoteScreen::voice_task(void *arg) {
-    auto *context = static_cast<VoiceContext *>(arg);
-    const std::weak_ptr<HyggeQuoteScreen> weak = context->weak;
-    const uint32_t gen = context->generation;
-    const int offset = context->offset;
-    delete context;
-    const std::string path = "/quote/voice?offset=" + std::to_string(offset);
-    auto still_running = [weak, gen]() {
-        auto self = weak.lock();
-        return self && self->voice_generation_.load() == gen &&
-               !self->voice_stop_.load();
-    };
-    bool ok = false;
-    if (still_running()) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-    }
-    if (still_running()) {
-        const esp_err_t err = audio_output_open(48000, 16, 2, AudioContent::Music);
-        if (err == ESP_OK) {
-            if (!still_running()) {
-                audio_output_close();
-            } else {
-                uint8_t pending[4] = {};
-                std::size_t pending_len = 0;
-                ok = station::http_stream_binary(
-                    path.c_str(),
-                    [still_running, &pending, &pending_len](uint8_t *data, std::size_t len) {
-                        if (!still_running()) return false;
-                        std::size_t offset = 0;
-                        if (pending_len > 0) {
-                            uint8_t frame[4] = {};
-                            for (std::size_t i = 0; i < pending_len; i++) frame[i] = pending[i];
-                            std::size_t fill = pending_len;
-                            while (fill < 4 && offset < len) frame[fill++] = data[offset++];
-                            if (fill < 4) {
-                                for (std::size_t i = 0; i < fill; i++) pending[i] = frame[i];
-                                pending_len = fill;
-                                return true;
+    // Run the body in a scope so local C++ destructors execute before the task exits.
+    auto run = [](void *arg) {
+
+        auto *context = static_cast<VoiceContext *>(arg);
+        const std::weak_ptr<HyggeQuoteScreen> weak = context->weak;
+        const uint32_t gen = context->generation;
+        const int offset = context->offset;
+        delete context;
+        const std::string path = "/quote/voice?offset=" + std::to_string(offset);
+        auto still_running = [weak, gen]() {
+            auto self = weak.lock();
+            return self && self->voice_generation_.load() == gen &&
+                   !self->voice_stop_.load();
+        };
+        bool ok = false;
+        if (still_running()) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+        }
+        if (still_running()) {
+            const esp_err_t err = audio_output_open(48000, 16, 2, AudioContent::Music);
+            if (err == ESP_OK) {
+                if (!still_running()) {
+                    audio_output_close();
+                } else {
+                    uint8_t pending[4] = {};
+                    std::size_t pending_len = 0;
+                    ok = station::http_stream_binary(
+                        path.c_str(),
+                        [still_running, &pending, &pending_len](uint8_t *data, std::size_t len) {
+                            if (!still_running()) return false;
+                            std::size_t offset = 0;
+                            if (pending_len > 0) {
+                                uint8_t frame[4] = {};
+                                for (std::size_t i = 0; i < pending_len; i++) frame[i] = pending[i];
+                                std::size_t fill = pending_len;
+                                while (fill < 4 && offset < len) frame[fill++] = data[offset++];
+                                if (fill < 4) {
+                                    for (std::size_t i = 0; i < fill; i++) pending[i] = frame[i];
+                                    pending_len = fill;
+                                    return true;
+                                }
+                                if (audio_output_write(frame, 4) != ESP_OK) return false;
+                                pending_len = 0;
                             }
-                            if (audio_output_write(frame, 4) != ESP_OK) return false;
-                            pending_len = 0;
-                        }
-                        const std::size_t remaining = len - offset;
-                        const std::size_t aligned = remaining & ~static_cast<std::size_t>(3);
-                        if (aligned > 0 &&
-                            audio_output_write(data + offset, aligned) != ESP_OK) {
-                            return false;
-                        }
-                        offset += aligned;
-                        while (offset < len) pending[pending_len++] = data[offset++];
-                        return true;
-                    },
-                    180);
-                audio_output_close();
+                            const std::size_t remaining = len - offset;
+                            const std::size_t aligned = remaining & ~static_cast<std::size_t>(3);
+                            if (aligned > 0 &&
+                                audio_output_write(data + offset, aligned) != ESP_OK) {
+                                return false;
+                            }
+                            offset += aligned;
+                            while (offset < len) pending[pending_len++] = data[offset++];
+                            return true;
+                        },
+                        180);
+                    audio_output_close();
+                }
             }
         }
-    }
-    lv_lock();
-    lv_async_call([weak, gen, ok] {
-        if (auto self = weak.lock(); self && self->voice_generation_.load() == gen) {
-            self->finish_voice(ok);
-        }
-    });
-    lv_unlock();
+        lv_lock();
+        lv_async_call([weak, gen, ok] {
+            if (auto self = weak.lock(); self && self->voice_generation_.load() == gen) {
+                self->finish_voice(ok);
+            }
+        });
+        lv_unlock();
+    };
+    run(arg);
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else
@@ -304,6 +309,7 @@ void HyggeQuoteScreen::update_voice_indicator() {
     lv_obj_set_hidden(dash_, voice_active_);
     lv_obj_set_hidden(voice_icon_, !voice_active_);
 }
+
 
 void HyggeQuoteScreen::apply_slot(const SlotLayout &layout) {
     have_layout_ = layout.valid;
@@ -388,86 +394,92 @@ void HyggeQuoteScreen::fetch(int offset) {
 }
 
 void HyggeQuoteScreen::fetch_task(void *arg) {
-    auto *context = static_cast<FetchContext *>(arg);
-    auto weak = context->weak;
-    const uint32_t gen = context->generation;
-    const int offset = context->offset;
-    const std::string theme = context->theme;
-    delete context;
+    // Run the body in a scope so local shared_ptr/string destructors execute
+    // before vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
 
-    const std::string path = "/quote?offset=" + std::to_string(offset) + "&theme=" + theme;
-    std::shared_ptr<QuoteImage> image;
-    SlotLayout layout;
-    uint8_t *buffer = alloc_quote(kQuoteBytes);
-    if (buffer) {
-        size_t written = 0;
-        const bool ok = station::http_get_binary(path.c_str(), buffer, kQuoteBytes, &written) &&
-                        written == kQuoteBytes;
-        if (ok) {
-            ESP_LOGI(kTAG, "fetch ok offset=%d theme=%s bytes=%u", offset, theme.c_str(),
-                     (unsigned)written);
-            image = std::make_shared<QuoteImage>();
-            image->data = buffer;
-            const std::string layout_path =
-                "/quote/layout?offset=" + std::to_string(offset) + "&theme=" + theme;
-            std::string body;
-            if (station::http_call("GET", layout_path.c_str(), nullptr, &body)) {
-                const std::size_t slot_at = body.find("\"slot\"");
-                if (slot_at != std::string::npos) {
-                    const std::string slot = body.substr(slot_at);
-                    const int x = json_int(slot, "x", -1);
-                    const int y = json_int(slot, "y", -1);
-                    const int w = json_int(slot, "w", 0);
-                    const int h = json_int(slot, "h", 0);
-                    if (x >= 0 && y >= 0 && w > 0 && h > 0) {
-                        layout.x = x;
-                        layout.y = y;
-                        layout.w = w;
-                        layout.h = h;
-                        layout.valid = true;
-                    }
-                }
-            }
-            QuoteCacheSlot cached;
-            cached.x = layout.x;
-            cached.y = layout.y;
-            cached.w = layout.w;
-            cached.h = layout.h;
-            cached.valid = layout.valid;
-            quote_cache_save(offset, theme, buffer, kQuoteBytes, cached);
-        } else {
-            ESP_LOGW(kTAG, "fetch failed offset=%d theme=%s bytes=%u; trying cache", offset,
-                     theme.c_str(), (unsigned)written);
-            // The station is gone: fall back to the cached copy of today's
-            // quote poster (prefetched while the station was reachable).
-            QuoteCacheSlot cached;
-            if (quote_cache_load(offset, theme, buffer, kQuoteBytes, cached)) {
-                ESP_LOGI(kTAG, "cache fallback offset=%d theme=%s", offset, theme.c_str());
+        auto *context = static_cast<FetchContext *>(arg);
+        auto weak = context->weak;
+        const uint32_t gen = context->generation;
+        const int offset = context->offset;
+        const std::string theme = context->theme;
+        delete context;
+
+        const std::string path = "/quote?offset=" + std::to_string(offset) + "&theme=" + theme;
+        std::shared_ptr<QuoteImage> image;
+        SlotLayout layout;
+        uint8_t *buffer = alloc_quote(kQuoteBytes);
+        if (buffer) {
+            size_t written = 0;
+            const bool ok = station::http_get_binary(path.c_str(), buffer, kQuoteBytes, &written) &&
+                            written == kQuoteBytes;
+            if (ok) {
+                ESP_LOGI(kTAG, "fetch ok offset=%d theme=%s bytes=%u", offset, theme.c_str(),
+                         (unsigned)written);
                 image = std::make_shared<QuoteImage>();
                 image->data = buffer;
-                layout.x = cached.x;
-                layout.y = cached.y;
-                layout.w = cached.w;
-                layout.h = cached.h;
-                layout.valid = cached.valid;
+                const std::string layout_path =
+                    "/quote/layout?offset=" + std::to_string(offset) + "&theme=" + theme;
+                std::string body;
+                if (station::http_call("GET", layout_path.c_str(), nullptr, &body)) {
+                    const std::size_t slot_at = body.find("\"slot\"");
+                    if (slot_at != std::string::npos) {
+                        const std::string slot = body.substr(slot_at);
+                        const int x = json_int(slot, "x", -1);
+                        const int y = json_int(slot, "y", -1);
+                        const int w = json_int(slot, "w", 0);
+                        const int h = json_int(slot, "h", 0);
+                        if (x >= 0 && y >= 0 && w > 0 && h > 0) {
+                            layout.x = x;
+                            layout.y = y;
+                            layout.w = w;
+                            layout.h = h;
+                            layout.valid = true;
+                        }
+                    }
+                }
+                QuoteCacheSlot cached;
+                cached.x = layout.x;
+                cached.y = layout.y;
+                cached.w = layout.w;
+                cached.h = layout.h;
+                cached.valid = layout.valid;
+                quote_cache_save(offset, theme, buffer, kQuoteBytes, cached);
             } else {
-                ESP_LOGW(kTAG, "no cached quote offset=%d theme=%s", offset, theme.c_str());
-                free_quote(buffer);
+                ESP_LOGW(kTAG, "fetch failed offset=%d theme=%s bytes=%u; trying cache", offset,
+                         theme.c_str(), (unsigned)written);
+                // The station is gone: fall back to the cached copy of today's
+                // quote poster (prefetched while the station was reachable).
+                QuoteCacheSlot cached;
+                if (quote_cache_load(offset, theme, buffer, kQuoteBytes, cached)) {
+                    ESP_LOGI(kTAG, "cache fallback offset=%d theme=%s", offset, theme.c_str());
+                    image = std::make_shared<QuoteImage>();
+                    image->data = buffer;
+                    layout.x = cached.x;
+                    layout.y = cached.y;
+                    layout.w = cached.w;
+                    layout.h = cached.h;
+                    layout.valid = cached.valid;
+                } else {
+                    ESP_LOGW(kTAG, "no cached quote offset=%d theme=%s", offset, theme.c_str());
+                    free_quote(buffer);
+                }
             }
+        } else {
+            ESP_LOGE(kTAG, "no PSRAM for quote buffer offset=%d theme=%s", offset, theme.c_str());
         }
-    } else {
-        ESP_LOGE(kTAG, "no PSRAM for quote buffer offset=%d theme=%s", offset, theme.c_str());
-    }
-    log_mem("fetch done", offset, theme.c_str());
-    lv_lock();
-    lv_async_call([weak, image, layout, gen] {
-        if (auto self = weak.lock(); self && self->generation_.load() == gen) {
-            self->loading_ = false;
-            if (image) self->apply_image(image, layout);
-            else self->set_message("No quote for this day");
-        }
-    });
-    lv_unlock();
+        log_mem("fetch done", offset, theme.c_str());
+        lv_lock();
+        lv_async_call([weak, image, layout, gen] {
+            if (auto self = weak.lock(); self && self->generation_.load() == gen) {
+                self->loading_ = false;
+                if (image) self->apply_image(image, layout);
+                else self->set_message("No quote for this day");
+            }
+        });
+        lv_unlock();
+    };
+    run(arg);
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else
