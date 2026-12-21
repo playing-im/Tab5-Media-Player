@@ -26,6 +26,7 @@
 #include <cstring>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <new>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -58,6 +59,39 @@ static constexpr int32_t kOverlayBufferLines = 32;
 static constexpr uint32_t kBarColor = 0x101010;
 static constexpr uint32_t kMessageColor = 0xffb74d;
 static constexpr const char *kTitle = "Live Stream";
+
+struct ControlSend {
+    int fd = -1;
+    uint8_t bytes[live_stream::kHeaderBytes] = {};
+};
+
+static void controlSendTask(void *arg) {
+    auto *message = static_cast<ControlSend *>(arg);
+    std::size_t sent = 0;
+    int stalls = 0;
+    while (sent < sizeof(message->bytes)) {
+        const ssize_t count = send(message->fd, message->bytes + sent,
+                                   sizeof(message->bytes) - sent, MSG_DONTWAIT);
+        if (count > 0) {
+            sent += static_cast<std::size_t>(count);
+            stalls = 0;
+            continue;
+        }
+        if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (++stalls > 40) break;
+            vTaskDelay(pdMS_TO_TICKS(5));
+            continue;
+        }
+        break;
+    }
+    if (sent < sizeof(message->bytes)) ESP_LOGW(TAG, "control send failed");
+    delete message;
+#ifdef ESP_PLATFORM
+    vTaskDeleteWithCaps(nullptr);
+#else
+    vTaskDelete(nullptr);
+#endif
+}
 
 /* Clockwise, so a rotation is a shift along the cycle. */
 enum class Edge { Top, Right, Bottom, Left };
@@ -124,6 +158,10 @@ bool LiveStreamScreen::openOverlay() {
     config.make_default = false;
     config.viewport.rotation = rotation_;
     config.buffer.lines = kOverlayBufferLines;
+    // One draw buffer makes LVGL's flush a blocking PPA blit. With two buffers
+    // it queues an async PPA blit while the H.264 video scaler is using PPA,
+    // and a full-screen invalidation (hiding the loader) stalls the LVGL task.
+    config.buffer.count = 1;
     if (display_manager.create_display(config, &ui_) != ESP_OK) {
         ui_ = nullptr;
         return false;
@@ -222,8 +260,6 @@ void LiveStreamScreen::buildUi() {
     lv_obj_set_size(video, lv_pct(100), lv_pct(100));
     lv_obj_set_scrollable(video, false);
     lv_obj_add_event_fn(video, LV_EVENT_CLICKED, [this](lv_event_t *) {
-        ESP_LOGI(TAG, "video tap: state=%d paused=%d mode=%d", (int)state_.load(),
-                 (int)paused_.load(), (int)mode_);
         if (state_.load() == StreamState::Playing) {
             setPaused(!paused_.load());
             return;
@@ -330,22 +366,28 @@ void LiveStreamScreen::requestMode(UiMode mode) {
 void LiveStreamScreen::sendControl(bool pause) {
     const int fd = client_fd_.load();
     if (fd < 0) return;
+    auto *message = new (std::nothrow) ControlSend();
+    if (!message) return;
+    message->fd = fd;
     live_stream::PacketHeader header;
     header.kind = pause ? live_stream::PacketKind::StreamPause
                         : live_stream::PacketKind::StreamResume;
     header.sequence = control_sequence_.fetch_add(1);
-    uint8_t bytes[live_stream::kHeaderBytes] = {};
-    if (!live_stream::encode_header(header, bytes)) return;
-    std::size_t sent = 0;
-    while (sent < sizeof(bytes)) {
-        const ssize_t count = send(fd, bytes + sent, sizeof(bytes) - sent, 0);
-        if (count > 0) {
-            sent += static_cast<std::size_t>(count);
-            continue;
-        }
-        if (count < 0 && errno == EINTR) continue;
-        ESP_LOGW(TAG, "control send failed: %s", std::strerror(errno));
+    if (!live_stream::encode_header(header, message->bytes)) {
+        delete message;
         return;
+    }
+#ifdef ESP_PLATFORM
+    const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
+        controlSendTask, "live_ctl", 3072, message, 3, nullptr, tskNO_AFFINITY,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    const BaseType_t created =
+        xTaskCreate(controlSendTask, "live_ctl", 3072, message, 3, nullptr);
+#endif
+    if (created != pdPASS) {
+        delete message;
+        ESP_LOGW(TAG, "control task failed to start");
     }
 }
 
