@@ -108,7 +108,6 @@ private:
     void set_status(const char *text);
 
     lv_obj_t *list_panel_ = nullptr;
-    lv_obj_t *header_label_ = nullptr;
     lv_obj_t *list_ = nullptr;
     std::vector<lv_obj_t *> cards_;
     std::vector<lv_obj_t *> card_icons_;
