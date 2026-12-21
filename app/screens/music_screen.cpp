@@ -668,7 +668,7 @@ void MusicScreen::rebuild_queue() {
         lv_obj_t *icon = lv_label_create(icon_box);
         lv_obj_set_style_text_font(icon, body_font(), 0);
         lv_obj_set_style_text_color(icon, lv_color_hex(p.muted), 0);
-        char number[8];
+        char number[16];
         std::snprintf(number, sizeof(number), "%02u", static_cast<unsigned>(i + 1));
         lv_label_set_text(icon, number);
         lv_obj_set_clickable(icon, false);
