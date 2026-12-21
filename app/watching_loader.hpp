@@ -25,6 +25,7 @@ WatchingLoader watching_loader_create(lv_obj_t *parent, uint32_t bg, uint32_t fg
 void watching_loader_set_caption(const WatchingLoader &loader, const char *caption);
 void watching_loader_set_active(WatchingLoader &loader, bool active);
 void watching_loader_complete(WatchingLoader &loader);
+void watching_loader_set_accent(const WatchingLoader &loader, uint32_t accent);
 void watching_loader_apply_theme(const WatchingLoader &loader, uint32_t bg, uint32_t fg,
                                  uint32_t muted);
 void watching_loader_destroy(WatchingLoader &loader);

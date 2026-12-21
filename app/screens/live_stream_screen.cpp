@@ -123,8 +123,8 @@ static lv_obj_t *create_bar(lv_obj_t *parent, int32_t width, int32_t height, lv_
     return bar;
 }
 
-LiveStreamScreen::LiveStreamScreen(std::string title, bool story)
-    : media_title_(std::move(title)), story_(story) {}
+LiveStreamScreen::LiveStreamScreen(std::string title, bool story, uint32_t loader_accent)
+    : media_title_(std::move(title)), story_(story), loader_accent_(loader_accent) {}
 
 void LiveStreamScreen::build() {
     lv_obj_set_style_bg_color(root_, lv_color_black(), 0);
@@ -268,6 +268,7 @@ void LiveStreamScreen::buildUi() {
     });
 
     loader_ = watching_loader_create(screen, 0x000000, 0xFFFFFF, 0x9A9A9A);
+    watching_loader_set_accent(loader_, loader_accent_);
     // The Tab5 waits with the aperture on screen and the caption right under
     // it: the brand line is the watching.im host's, and a reader waiting on a
     // slow link wants to know what the wait is.

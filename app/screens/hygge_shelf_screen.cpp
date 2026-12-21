@@ -365,6 +365,7 @@ void HyggeShelfScreen::build() {
     lv_obj_set_style_pad_column(list_, 14, 0);
 
     loader_ = watching_loader_create(root_, p.bg, p.text, p.muted);
+    watching_loader_set_accent(loader_, p.accent);
     lv_obj_set_floating(loader_.root, true);
     lv_obj_align(loader_.root, LV_ALIGN_CENTER, 0, 0);
     lv_obj_set_hidden(loader_.root, true);
@@ -407,7 +408,10 @@ void HyggeShelfScreen::apply_theme() {
     if (playlist_title_label_) {
         lv_obj_set_style_text_color(playlist_title_label_, lv_color_hex(p.text), 0);
     }
-    if (loader_.root) watching_loader_apply_theme(loader_, p.bg, p.text, p.muted);
+    if (loader_.root) {
+        watching_loader_apply_theme(loader_, p.bg, p.text, p.muted);
+        watching_loader_set_accent(loader_, p.accent);
+    }
     if (status_label_) {
         lv_obj_set_style_text_color(status_label_, lv_color_hex(p.muted), 0);
     }
@@ -1274,5 +1278,5 @@ void HyggeShelfScreen::play(const Item &item) {
         add_part(item.title);
         if (!parts.empty()) player_title = parts;
     }
-    screen_manager.push(std::make_shared<LiveStreamScreen>(player_title, item.story));
+    screen_manager.push(std::make_shared<LiveStreamScreen>(player_title, item.story, palette().accent));
 }

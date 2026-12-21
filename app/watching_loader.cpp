@@ -151,6 +151,10 @@ void watching_loader_set_active(WatchingLoader &loader, bool active) {
     start_progress_animation(loader);
 }
 
+void watching_loader_set_accent(const WatchingLoader &loader, uint32_t accent) {
+    if (loader.fill) lv_obj_set_style_bg_color(loader.fill, lv_color_hex(accent), 0);
+}
+
 void watching_loader_complete(WatchingLoader &loader) {
     if (!loader.fill) return;
     loader.active = false;
