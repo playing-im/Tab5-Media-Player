@@ -781,10 +781,11 @@ on entry. There are no transport buttons: a transparent gesture layer over
 the whole right pane mirrors P4X — tap = play/pause, swipe left/right =
 previous/next, swipe up = volumeup, swipe down = exit Music (pop back to the
 shelf/playlist page) — and tapping a playlist
-card sends `select` through `POST /music/control`. A hidden amber message line
-sits at the bottom of the right pane for station errors; while the station is
-unavailable, progress and times hide and playlist/gesture track switching is
-ignored until a state fetch succeeds again. A 250 ms timer advances the progress bar
+card sends `select` through `POST /music/control`. The title/artist row is split into two equal flex halves with an amber message
+label between them (centred) for station errors/loading. While the station is
+unavailable the progress track stays visible as an empty bar with `--:--`
+times, and playlist/gesture track switching is ignored until a state fetch
+succeeds again. A 250 ms timer advances the progress bar
 locally from `position`/`duration` between the 1 s state polls.
 
 State is polled by a worker task (never on the LVGL task); a control response
