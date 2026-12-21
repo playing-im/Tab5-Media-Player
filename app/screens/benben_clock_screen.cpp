@@ -488,22 +488,29 @@ void BenbenClockScreen::layout_clock() {
     };
     int ink_left = x0;
     int ink_right = x0 + total;
+    int hour_ink_right = x0;
+    int minute_ink_left = x0 + total;
     for (int i = 0; i < 4; i++) {
         const GlyphInk ink = glyph_ink(font, digits_[i]);
         const int dx = cell_x[i] + (cell - ink.advance) / 2;
         lv_obj_set_pos(digit_label_[i], dx, top);
         if (i == 0) ink_left = dx + ink.left;
+        if (i == 1) hour_ink_right = dx + ink.right;
+        if (i == 2) minute_ink_left = dx + ink.left;
         if (i == 3) ink_right = dx + ink.right;
     }
 
     // The colon's two dots, where the ':' glyph's two squares were, and
     // centred on the digits' ink: the glyph's box is lifted until its middle
     // sits on the digits' middle (the P4X moves its colon the same way).
+    // Horizontally the dots sit halfway between the hour's last ink and the
+    // minute's first ink — a '1' has a wide side bearing, so the fixed cell
+    // would leave the colon nearer the hour than the minute.
     const int digits_center = top + digits.baseline + digits.center;
     const int colon_baseline = digits_center - colon.center;
     const int colon_box_top = colon_baseline - colon.box_h - colon.ofs_y;
     const int dot_size = std::max(8, static_cast<int>(colon.box_h * kColonBlobHeight * kColonDotFill));
-    const int dot_x = colon_x + colon.left + colon.box_w / 2 - dot_size / 2;
+    const int dot_x = (hour_ink_right + minute_ink_left) / 2 - dot_size / 2;
     const float blobs[2] = { kColonBlobTop, kColonBlobBottom };
     for (int i = 0; i < 2; i++) {
         if (!dot_[i]) continue;
