@@ -9,6 +9,7 @@
 #include "lvgl.hpp"
 #include "media/psram_allocator.hpp"
 #include "settings.hpp"
+#include "voice/voice_service.hpp"
 #include <atomic>
 #include <cmath>
 #include <mutex>
@@ -217,6 +218,8 @@ esp_err_t audio_output_open(uint32_t rate, uint8_t bits, uint8_t channels, Audio
     state.bits = bits;
     state.channels = channels;
     state.content = content;
+    // Voice capture yields the I2S port while playback is active.
+    voice_service_set_output_active(true);
     if (state.usb_stream) {
         state.usb_stream->open(rate, bits, channels, content);
         state.open = true;
@@ -224,6 +227,7 @@ esp_err_t audio_output_open(uint32_t rate, uint8_t bits, uint8_t channels, Audio
     }
     const esp_err_t err = bsp_audio_open(rate, bits, channels);
     state.open = err == ESP_OK;
+    if (err != ESP_OK) voice_service_set_output_active(false);
     return err;
 }
 
@@ -236,6 +240,7 @@ void audio_output_close() {
     } else {
         bsp_audio_close();
     }
+    voice_service_set_output_active(false);
 }
 
 esp_err_t audio_output_write(void *data, std::size_t len) {

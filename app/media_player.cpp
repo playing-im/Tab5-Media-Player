@@ -4,6 +4,7 @@
  */
 
 #include "media_player.hpp"
+#include "voice/voice_service.hpp"
 #include "audio/audio_output.hpp"
 #include "eco_screen.hpp"
 #include "display_manager.hpp"
@@ -142,6 +143,7 @@ void app_entry() {
     bsp_init(&bsp_config);
     settings_apply();
     audio_output_init();
+    voice_service_start();
 
     esp_err_t err = display_init();
     if (err != ESP_OK) {
