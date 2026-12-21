@@ -116,7 +116,7 @@ private:
     lv_obj_t *cover_slot_ = nullptr;
     lv_obj_t *image_ = nullptr;
     lv_obj_t *gesture_ = nullptr;
-    lv_obj_t *progress_block_ = nullptr;
+    lv_obj_t *time_row_ = nullptr;
     lv_obj_t *progress_track_ = nullptr;
     lv_obj_t *progress_fill_ = nullptr;
     lv_obj_t *time_current_ = nullptr;
@@ -131,6 +131,7 @@ private:
     lv_image_dsc_t dsc_ = {};
 
     State state_;
+    bool station_ok_ = false;
     bool have_state_ = false;
     std::string theme_ = "dark";
     int saved_volume_ = 0;

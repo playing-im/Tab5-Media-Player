@@ -768,14 +768,18 @@ space-between: the clean 560×560 RGB565 `/music/cover` tile at the top (one
 key for playing and paused, top slightly below the first playlist card for
 optical alignment), a cover-width (560 px) progress block (bar + elapsed/total
 time beneath; hidden for the schedule resting poster), and a cover-width
-single-row title/artist block — title left-aligned, artist right-aligned — followed by
-the cover-width progress block below it. Opening the screen
+single-row title/artist block — both at body size, title left-aligned and bold
+(1 px text-outline stroke), artist right-aligned — followed by a cover-width
+8 px progress bar and a separate elapsed/total time row, so the bar sits
+vertically centred between the title row and the time row. Opening the screen
 sends a `pause` control first, so lingering station playback never auto-plays
 on entry. There are no transport buttons: a transparent gesture layer over
 the whole right pane mirrors P4X — tap = play/pause, swipe left/right =
 previous/next, swipe up/down = volumedown/volumeup — and tapping a playlist
 card sends `select` through `POST /music/control`. A hidden amber message line
-sits at the bottom of the right pane for station errors. A 250 ms timer advances the progress bar
+sits at the bottom of the right pane for station errors; while the station is
+unavailable, progress and times hide and playlist/gesture track switching is
+ignored until a state fetch succeeds again. A 250 ms timer advances the progress bar
 locally from `position`/`duration` between the 1 s state polls.
 
 State is polled by a worker task (never on the LVGL task); a cover change
