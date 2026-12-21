@@ -768,7 +768,8 @@ space-between: the clean 560×560 RGB565 `/music/cover` tile at the top (one
 key for playing and paused, top slightly below the first playlist card for
 optical alignment), a cover-width (560 px) progress block (bar + elapsed/total
 time beneath; hidden for the schedule resting poster), and a cover-width
-title/artist block — title left-aligned, artist right-aligned. Opening the screen
+single-row title/artist block — title left-aligned, artist right-aligned — followed by
+the cover-width progress block below it. Opening the screen
 sends a `pause` control first, so lingering station playback never auto-plays
 on entry. There are no transport buttons: a transparent gesture layer over
 the whole right pane mirrors P4X — tap = play/pause, swipe left/right =

@@ -309,6 +309,34 @@ void MusicScreen::build() {
     lv_obj_set_clickable(image_, false);
     lv_obj_set_pos(image_, (kRightContent - kCoverSize) / 2, 0);
     lv_obj_set_hidden(image_, true);
+    lv_obj_t *info = lv_obj_create(panel);
+    lv_obj_remove_style_all(info);
+    lv_obj_set_size(info, kCoverSize, 48);
+    lv_obj_set_flex_flow(info, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(info, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(info, 16, 0);
+    lv_obj_set_scrollable(info, false);
+    lv_obj_set_clickable(info, false);
+    title_label_ = lv_label_create(info);
+    lv_obj_set_flex_grow(title_label_, 1);
+    lv_obj_set_height(title_label_, lv_font_get_line_height(title_font()));
+    lv_label_set_long_mode(title_label_, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_align(title_label_, LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_set_style_text_font(title_label_, title_font(), 0);
+    lv_obj_set_style_text_color(title_label_, lv_color_hex(p.text), 0);
+    lv_label_set_text(title_label_, "");
+    lv_obj_set_clickable(title_label_, false);
+    artist_label_ = lv_label_create(info);
+    lv_obj_set_width(artist_label_, 220);
+    lv_obj_set_height(artist_label_, lv_font_get_line_height(body_font()));
+    lv_label_set_long_mode(artist_label_, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_align(artist_label_, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_font(artist_label_, body_font(), 0);
+    lv_obj_set_style_text_color(artist_label_, lv_color_hex(p.muted), 0);
+    lv_label_set_text(artist_label_, "");
+    lv_obj_set_clickable(artist_label_, false);
+
     progress_block_ = lv_obj_create(panel);
     lv_obj_remove_style_all(progress_block_);
     lv_obj_set_size(progress_block_, kCoverSize, 40);
@@ -354,32 +382,6 @@ void MusicScreen::build() {
     lv_label_set_text(time_duration_, "0:00");
     lv_obj_set_clickable(time_duration_, false);
     lv_obj_set_hidden(progress_block_, true);
-
-    lv_obj_t *info = lv_obj_create(panel);
-    lv_obj_remove_style_all(info);
-    lv_obj_set_size(info, kCoverSize, 72);
-    lv_obj_set_flex_flow(info, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(info, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(info, 2, 0);
-    lv_obj_set_scrollable(info, false);
-    lv_obj_set_clickable(info, false);
-    title_label_ = lv_label_create(info);
-    lv_obj_set_size(title_label_, kCoverSize, LV_SIZE_CONTENT);
-    lv_label_set_long_mode(title_label_, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_align(title_label_, LV_TEXT_ALIGN_LEFT, 0);
-    lv_obj_set_style_text_font(title_label_, title_font(), 0);
-    lv_obj_set_style_text_color(title_label_, lv_color_hex(p.text), 0);
-    lv_label_set_text(title_label_, "");
-    lv_obj_set_clickable(title_label_, false);
-    artist_label_ = lv_label_create(info);
-    lv_obj_set_size(artist_label_, kCoverSize, LV_SIZE_CONTENT);
-    lv_label_set_long_mode(artist_label_, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_align(artist_label_, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_style_text_font(artist_label_, body_font(), 0);
-    lv_obj_set_style_text_color(artist_label_, lv_color_hex(p.muted), 0);
-    lv_label_set_text(artist_label_, "");
-    lv_obj_set_clickable(artist_label_, false);
 
     message_label_ = lv_label_create(root_);
     lv_obj_set_width(message_label_, kRightContent);
@@ -555,7 +557,14 @@ void MusicScreen::apply_state(const State &state) {
     state_at_us_ = esp_timer_get_time();
 
     if (title_label_) lv_label_set_text(title_label_, state.title.c_str());
-    if (artist_label_) lv_label_set_text(artist_label_, state.artist.c_str());
+    if (artist_label_) {
+        lv_label_set_text(artist_label_, state.artist.c_str());
+        lv_point_t size = {};
+        lv_text_get_size(&size, state.artist.c_str(), body_font(), 0, 0, LV_COORD_MAX,
+                         LV_TEXT_FLAG_NONE);
+        const int width = std::min(280, std::max(60, static_cast<int>(size.x) + 2));
+        lv_obj_set_width(artist_label_, width);
+    }
     audio_output_apply_volume(state.volume);
 
     const bool paused = state.state == "paused" && !state.cover_paused_key.empty();
