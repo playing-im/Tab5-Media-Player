@@ -226,6 +226,11 @@ void LiveStreamScreen::buildUi() {
     });
 
     loader_ = watching_loader_create(screen, 0x000000, 0xFFFFFF, 0x9A9A9A);
+    // The Tab5 waits with the aperture on screen and the caption right under
+    // it: the brand line is the watching.im host's, and a reader waiting on a
+    // slow link wants to know what the wait is.
+    if (loader_.brand) lv_obj_set_hidden(loader_.brand, true);
+    watching_loader_set_caption(loader_, "Loading...");
     loader_visible_ = true;
 
     message_label_ = lv_label_create(screen);
