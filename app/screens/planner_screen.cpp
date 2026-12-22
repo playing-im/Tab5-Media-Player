@@ -371,7 +371,13 @@ void PlannerScreen::build() {
             open_detail(snapshot_->cells[cell]);
             return;
         }
-        show_chrome();
+        // Tap reveals the top row for 7 s; tapping the board again (not the
+        // top row) dismisses it right away.
+        if (chrome_visible_) {
+            hide_chrome();
+        } else {
+            show_chrome();
+        }
         toggle_dates();
     });
 
@@ -475,6 +481,7 @@ void PlannerScreen::hide_chrome() {
     if (bar_) lv_obj_set_hidden(bar_, true);
     if (week_group_) lv_obj_set_hidden(week_group_, true);
     chrome_visible_ = false;
+    wake_avatar_.clear_flash();
 }
 
 void PlannerScreen::update_week_label() {

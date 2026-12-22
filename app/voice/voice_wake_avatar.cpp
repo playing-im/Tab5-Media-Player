@@ -98,6 +98,11 @@ void VoiceWakeAvatar::set_margins(int32_t right, int32_t top) {
     if (box_) lv_obj_align(box_, LV_ALIGN_TOP_RIGHT, -margin_right_, margin_top_);
 }
 
+void VoiceWakeAvatar::clear_flash() {
+    flash_until_ms_ = 0;
+    if (!listening_ && !miss_active_) hide();
+}
+
 void VoiceWakeAvatar::timer_cb(lv_timer_t *timer) {
     auto *self = static_cast<VoiceWakeAvatar *>(lv_timer_get_user_data(timer));
     if (self) self->update();

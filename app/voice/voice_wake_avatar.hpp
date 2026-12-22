@@ -31,6 +31,8 @@ public:
     void raise();
     // Move the overlay in the top-right corner (default 18/18 px margins).
     void set_margins(int32_t right, int32_t top);
+    // End a flash() early (tapping the planner again dismisses its top row).
+    void clear_flash();
 
 private:
     static void timer_cb(lv_timer_t *timer);
