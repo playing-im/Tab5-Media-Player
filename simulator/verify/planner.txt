@@ -1,0 +1,9 @@
+# Planner board: the voice action opens the week board, exit returns to the shelf.
+wait 500
+settle 4000
+voicecmd planner
+settle 9000
+capture planner_00_board.jpg
+voicecmd exit
+settle 2000
+capture planner_01_back.jpg

@@ -8,9 +8,41 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 namespace station {
+
+namespace {
+// The host and port the device's station answers on. The simulator build lets
+// a developer point at a station on another machine or port with
+// TAB5_STATION_HOST / TAB5_STATION_PORT (e.g. a local station on 127.0.0.1);
+// the device build always uses the fixed LAN pair.
+const char *station_host() {
+#ifdef ESP_PLATFORM
+    return kHost;
+#else
+    static const std::string value = [] {
+        const char *env = std::getenv("TAB5_STATION_HOST");
+        return std::string(env && *env ? env : kHost);
+    }();
+    return value.c_str();
+#endif
+}
+
+uint16_t station_port() {
+#ifdef ESP_PLATFORM
+    return kPort;
+#else
+    static const uint16_t value = [] {
+        const char *env = std::getenv("TAB5_STATION_PORT");
+        const int parsed = env && *env ? std::atoi(env) : 0;
+        return parsed > 0 && parsed <= 65535 ? static_cast<uint16_t>(parsed) : kPort;
+    }();
+    return value;
+#endif
+}
+}  // namespace
 
 bool http_call(const char *method, const char *path, const char *body,
                std::string *response) {
@@ -21,15 +53,15 @@ bool http_call(const char *method, const char *path, const char *body,
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
     sockaddr_in address = {};
     address.sin_family = AF_INET;
-    address.sin_port = htons(kPort);
-    inet_pton(AF_INET, kHost, &address.sin_addr);
+    address.sin_port = htons(station_port());
+    inet_pton(AF_INET, station_host(), &address.sin_addr);
     if (connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0) {
         close(fd);
         return false;
     }
     const std::string payload = body ? body : "";
     std::string request = std::string(method) + " " + path + " HTTP/1.0\r\nHost: " +
-                          kHost + "\r\nConnection: close\r\n";
+                          station_host() + "\r\nConnection: close\r\n";
     if (body) {
         request += "Content-Type: application/json\r\nContent-Length: " +
                    std::to_string(payload.size()) + "\r\n";
@@ -71,14 +103,14 @@ bool http_get_binary(const char *path, uint8_t *dest, size_t capacity,
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
     sockaddr_in address = {};
     address.sin_family = AF_INET;
-    address.sin_port = htons(kPort);
-    inet_pton(AF_INET, kHost, &address.sin_addr);
+    address.sin_port = htons(station_port());
+    inet_pton(AF_INET, station_host(), &address.sin_addr);
     if (connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0) {
         close(fd);
         return false;
     }
     const std::string request = std::string("GET ") + path +
-                                " HTTP/1.0\r\nHost: " + kHost +
+                                " HTTP/1.0\r\nHost: " + station_host() +
                                 "\r\nConnection: close\r\n\r\n";
     std::size_t sent = 0;
     while (sent < request.size()) {
@@ -132,14 +164,14 @@ bool http_stream_binary(const char *path,
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     sockaddr_in address = {};
     address.sin_family = AF_INET;
-    address.sin_port = htons(kPort);
-    inet_pton(AF_INET, kHost, &address.sin_addr);
+    address.sin_port = htons(station_port());
+    inet_pton(AF_INET, station_host(), &address.sin_addr);
     if (connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0) {
         close(fd);
         return false;
     }
     const std::string request = std::string("GET ") + path +
-                                " HTTP/1.0\r\nHost: " + kHost +
+                                " HTTP/1.0\r\nHost: " + station_host() +
                                 "\r\nConnection: close\r\n\r\n";
     std::size_t sent = 0;
     while (sent < request.size()) {

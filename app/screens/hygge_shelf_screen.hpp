@@ -19,6 +19,7 @@ public:
 
     // Mode entry points, also used by local voice-action routing.
     void open_clock();
+    void open_planner();
     void open_music();
     void open_quote();
     void open_avatar_chooser();

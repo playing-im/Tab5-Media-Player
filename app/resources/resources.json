@@ -256,6 +256,40 @@
         "TABLER_DEVICE_TV": "tabler/device-tv.svg"
       }
     },
+    "icon_24": {
+      "size": 24,
+      "icon": {
+        "PLAN_BREAKFAST": "plan/breakfast.svg",
+        "PLAN_CODING": "plan/coding.svg",
+        "PLAN_COFFEE": "plan/coffee.svg",
+        "PLAN_COLLAB": "plan/collab.svg",
+        "PLAN_DEMO": "plan/demo.svg",
+        "PLAN_DRAWING": "plan/drawing.svg",
+        "PLAN_FILMING": "plan/filming.svg",
+        "PLAN_KEEPING": "plan/keeping.svg",
+        "PLAN_LISTENING": "plan/listening.svg",
+        "PLAN_LIVE": "plan/live.svg",
+        "PLAN_LUNCH": "plan/lunch.svg",
+        "PLAN_PITCH": "plan/pitch.svg",
+        "PLAN_PLANNING": "plan/planning.svg",
+        "PLAN_PLAYING": "plan/playing.svg",
+        "PLAN_PROMOTE": "plan/promote.svg",
+        "PLAN_READING": "plan/reading.svg",
+        "PLAN_RECRUIT": "plan/recruit.svg",
+        "PLAN_RELEASE": "plan/release.svg",
+        "PLAN_REVIEW": "plan/review.svg",
+        "PLAN_SHARING": "plan/sharing.svg",
+        "PLAN_SPEAKING": "plan/speaking.svg",
+        "PLAN_SWIMMING": "plan/swimming.svg",
+        "PLAN_THINKING": "plan/thinking.svg",
+        "PLAN_TRYING": "plan/trying.svg",
+        "PLAN_WALKING": "plan/walking.svg",
+        "PLAN_WATCHING": "plan/watching.svg",
+        "PLAN_WINNING": "plan/winning.svg",
+        "PLAN_WRITING": "plan/writing.svg",
+        "PLAN_YOGA": "plan/yoga.svg"
+      }
+    },
     "icon_36": {
       "size": 36,
       "icon": {

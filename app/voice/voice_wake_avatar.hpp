@@ -25,6 +25,8 @@ public:
     void create(lv_obj_t *parent);
     void destroy();
     void refresh_theme(bool dark, bool benben);
+    // Briefly show the avatar on a screen tap (the planner's tap brings it up).
+    void flash(uint32_t ms = 2000);
 
 private:
     static void timer_cb(lv_timer_t *timer);
@@ -43,5 +45,6 @@ private:
     bool miss_active_ = false;
     bool miss_blink_on_ = false;
     uint32_t miss_until_ms_ = 0;
+    uint32_t flash_until_ms_ = 0;
     unsigned last_miss_count_ = 0;
 };

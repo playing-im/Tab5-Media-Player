@@ -57,6 +57,7 @@ void VoiceWakeAvatar::destroy() {
     }
     box_ = nullptr;
     image_ = nullptr;
+    flash_until_ms_ = 0;
     listening_ = false;
     blink_on_ = false;
     miss_active_ = false;
@@ -78,6 +79,14 @@ void VoiceWakeAvatar::refresh_theme(bool dark, bool benben) {
         // white-background shelf avatars.
         lv_image_set_src(image_, benben_ ? &benben_avatar_cutout : &haji_avatar_cutout);
     }
+}
+
+void VoiceWakeAvatar::flash(uint32_t ms) {
+    if (!box_ || !image_) return;
+    flash_until_ms_ = lv_tick_get() + (ms ? ms : 1);
+    lv_obj_set_style_image_opa(image_, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(box_, 0, 0);
+    show();
 }
 
 void VoiceWakeAvatar::timer_cb(lv_timer_t *timer) {
@@ -131,18 +140,21 @@ void VoiceWakeAvatar::update() {
         blink_on_ = !blink_on_;
         lv_obj_set_style_image_opa(image_, blink_on_ ? LV_OPA_COVER : kWakeBlinkDim, 0);
     }
+    const bool flashing = flash_until_ms_ && lv_tick_get() < flash_until_ms_;
     if (miss_active_) {
         const uint32_t now = lv_tick_get();
         if (now >= miss_until_ms_) {
             miss_active_ = false;
             miss_blink_on_ = false;
-            if (!listening_) hide();
+            if (!listening_ && !flashing) hide();
             return;
         }
         miss_blink_on_ = !miss_blink_on_;
         lv_obj_set_style_border_opa(box_, miss_blink_on_ ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         show();
-    } else if (!listening_) {
+    } else if (listening_ || flashing) {
+        show();
+    } else {
         hide();
     }
 }

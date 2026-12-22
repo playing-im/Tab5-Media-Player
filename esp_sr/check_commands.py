@@ -12,7 +12,7 @@ COMMANDS = HERE / "model" / "fst" / "commands_en.txt"
 SERVICE = HERE.parent / "app" / "voice" / "voice_command_service.cpp"
 
 ALLOWED_ACTIONS = {
-    "chooser", "clock", "quote", "music", "hifi", "video", "local", "reading", "exit",
+    "chooser", "clock", "planner", "quote", "music", "hifi", "video", "local", "reading", "exit",
     "play", "pause", "playpause", "next", "previous", "volumeup",
     "volumedown", "stop",
 }

@@ -7,6 +7,7 @@
 #include "hygge_quote_screen.hpp"
 #include "live_stream_screen.hpp"
 #include "music_screen.hpp"
+#include "planner_screen.hpp"
 #include "quote_cache.hpp"
 #include "resources.h"
 #include "screen_manager.hpp"
@@ -1397,6 +1398,13 @@ void HyggeShelfScreen::open_persona_menu() {
                                     [weak](lv_event_t *) {
             if (auto self = weak.lock()) self->open_clock();
         });
+        style_row(row);
+        // The planner sits under Clock: Benben's week board (the portal's
+        // planner, 7 day columns of 9 two-hour bands).
+        row = lv_popover_row_create(pop, TABLER_LAYOUT_GRID, &icon_36, "Planner",
+                                    [weak](lv_event_t *) {
+            if (auto self = weak.lock()) self->open_planner();
+        });
     } else {
         row = lv_popover_row_create(pop, TABLER_QUOTE, &icon_36, "Quote",
                                     [weak](lv_event_t *) {
@@ -1447,6 +1455,10 @@ void HyggeShelfScreen::open_persona_menu() {
 
 void HyggeShelfScreen::open_clock() {
     screen_manager.push(std::make_shared<BenbenClockScreen>());
+}
+
+void HyggeShelfScreen::open_planner() {
+    screen_manager.push(std::make_shared<PlannerScreen>());
 }
 
 void HyggeShelfScreen::open_music() {

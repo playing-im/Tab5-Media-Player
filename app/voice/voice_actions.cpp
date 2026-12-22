@@ -24,6 +24,7 @@ constexpr const char *kTAG = "voice_actions";
 enum class ActionKind {
     Chooser,
     Clock,
+    Planner,
     Quote,
     Music,
     Video,
@@ -43,6 +44,7 @@ const ActionDef kActions[] = {
     {"chooser", ActionKind::Chooser, nullptr},
     {"avatar", ActionKind::Chooser, nullptr},
     {"clock", ActionKind::Clock, nullptr},
+    {"planner", ActionKind::Planner, nullptr},
     {"quote", ActionKind::Quote, nullptr},
     {"music", ActionKind::Music, nullptr},
     {"listening", ActionKind::Music, nullptr},
@@ -134,6 +136,7 @@ void dispatch_ui(ActionKind kind) {
         switch (kind) {
             case ActionKind::Chooser: shelf->open_avatar_chooser(); break;
             case ActionKind::Clock: shelf->open_clock(); break;
+            case ActionKind::Planner: shelf->open_planner(); break;
             case ActionKind::Quote: shelf->open_quote(); break;
             case ActionKind::Music: shelf->open_music(); break;
             case ActionKind::Video: shelf->open_video_tab(); break;
