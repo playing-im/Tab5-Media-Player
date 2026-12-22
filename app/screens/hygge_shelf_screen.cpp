@@ -258,7 +258,10 @@ void HyggeShelfScreen::build() {
         lv_obj_set_size(button, 46, 46);
         lv_obj_t *label = lv_label_create(button);
         lv_label_set_text(label, icon);
-        lv_obj_set_style_text_font(label, &icon_36, 0);
+        // The tabler circle-arrow draws its own ring, so in light mode the
+        // icon is one size up: the ring then lands on the card's edge and
+        // no white rim shows outside it.
+        lv_obj_set_style_text_font(label, dark_ ? &icon_36 : &icon_58, 0);
         lv_obj_center(label);
         lv_obj_add_event_fn(button, LV_EVENT_CLICKED, [this, delta](lv_event_t *) {
             change_page(delta);
@@ -428,6 +431,12 @@ void HyggeShelfScreen::apply_theme() {
     }
     if (page_prev_) lv_obj_set_style_bg_color(page_prev_, lv_color_hex(p.card), 0);
     if (page_next_) lv_obj_set_style_bg_color(page_next_, lv_color_hex(p.card), 0);
+    if (page_prev_icon_) {
+        lv_obj_set_style_text_font(page_prev_icon_, dark_ ? &icon_36 : &icon_58, 0);
+    }
+    if (page_next_icon_) {
+        lv_obj_set_style_text_font(page_next_icon_, dark_ ? &icon_36 : &icon_58, 0);
+    }
     if (page_label_) lv_obj_set_style_text_color(page_label_, lv_color_hex(p.text), 0);
     if (playlist_header_) {
         lv_obj_set_style_bg_color(playlist_header_, lv_color_hex(p.card), 0);

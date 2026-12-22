@@ -238,6 +238,13 @@
         "TABLER_INFUSE": "tabler/infuse.svg"
       }
     },
+    "icon_58": {
+      "size": 58,
+      "icon": {
+        "TABLER_CIRCLE_ARROW_LEFT": "tabler/circle-arrow-left-pager.svg",
+        "TABLER_CIRCLE_ARROW_RIGHT": "tabler/circle-arrow-right-pager.svg"
+      }
+    },
     "icon_28": {
       "size": 28,
       "icon": {
