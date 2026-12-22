@@ -27,6 +27,8 @@ public:
     void refresh_theme(bool dark, bool benben);
     // Briefly show the avatar on a screen tap (the planner's tap brings it up).
     void flash(uint32_t ms = 2000);
+    // Keep the overlay above objects created later (the planner board).
+    void raise();
 
 private:
     static void timer_cb(lv_timer_t *timer);

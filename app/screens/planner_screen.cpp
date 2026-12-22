@@ -24,11 +24,12 @@ namespace {
 
 constexpr const char *kTAG = "planner";
 constexpr int kTopBarHeight = 80;
-constexpr int kDayHeaderHeight = 40;
-constexpr int kBandHeight = 61;
-constexpr int kBandPitch = 64;
+constexpr int kDayHeaderHeight = 45;
+constexpr int kBandHeight = 72;
+constexpr int kBandPitch = 75;
 constexpr int kBandGap = kBandPitch - kBandHeight;
-constexpr int kBodyHeight = kBandPitch * 9;  // 576 px: 6:00-24:00 in bands
+constexpr int kBodyHeight = kBandPitch * 9;  // 675 px: 6:00-24:00 in bands
+constexpr uint32_t kChromeHoldMs = 7000;
 constexpr int kGutterWidth = 96;
 constexpr int kPadHor = 24;
 constexpr int kHalfGap = 3;
@@ -43,22 +44,40 @@ struct Palette {
     uint32_t muted = 0xC4B4A4;
     uint32_t accent = 0x38BDF8;
     uint32_t underline = 0xFCD34D;
+    uint32_t today_bg = 0x24262E;
     lv_opa_t empty_opa = LV_OPA_20;
 };
 
-Palette palette_for(bool benben) {
+// Dark is the web planner's own palette; light follows the app's stone
+// light theme (stone-300 board, white cards, stone-900 text) so the board
+// does not stay dark in light mode.
+Palette palette_for(bool benben, bool dark) {
     Palette p;
-    if (benben) {
-        p.solid = 0x3B3C45;
-        p.rule = 0x54585D;
-        p.accent = 0x38BDF8;
-        p.empty_opa = static_cast<lv_opa_t>(255 * 15 / 100);
-    } else {
-        p.solid = 0x3B3535;
-        p.rule = 0x756262;
-        p.accent = 0xFBBF24;
-        p.empty_opa = static_cast<lv_opa_t>(255 * 45 / 100);
+    if (dark) {
+        if (benben) {
+            p.solid = 0x3B3C45;
+            p.rule = 0x54585D;
+            p.accent = 0x38BDF8;
+            p.today_bg = 0x24262E;
+            p.empty_opa = static_cast<lv_opa_t>(255 * 15 / 100);
+        } else {
+            p.solid = 0x3B3535;
+            p.rule = 0x756262;
+            p.accent = 0xFBBF24;
+            p.today_bg = 0x241F1D;
+            p.empty_opa = static_cast<lv_opa_t>(255 * 45 / 100);
+        }
+        return p;
     }
+    p.bg = 0xD6D3D1;
+    p.solid = 0xFFFFFF;
+    p.rule = 0xA8A29E;
+    p.text = 0x1C1917;
+    p.muted = 0x57534E;
+    p.underline = 0xF59E0B;
+    p.today_bg = 0xC7C3BF;
+    p.empty_opa = static_cast<lv_opa_t>(255 * 45 / 100);
+    p.accent = benben ? 0x0369A1 : 0xB45309;
     return p;
 }
 
@@ -292,9 +311,12 @@ lv_obj_t *make_label(lv_obj_t *parent, const char *text, const lv_font_t *font, 
 
 }  // namespace
 
+std::mutex PlannerScreen::cache_mutex_;
+std::shared_ptr<PlannerScreen::Snapshot> PlannerScreen::cache_snapshot_;
+
 void PlannerScreen::build() {
     const bool benben = settings_shelf_benben();
-    const Palette p = palette_for(benben);
+    const Palette p = palette_for(benben, settings_shelf_dark());
     lv_obj_set_style_bg_color(root_, lv_color_hex(p.bg), 0);
     lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
     lv_obj_set_style_text_color(root_, lv_color_hex(p.text), 0);
@@ -350,7 +372,7 @@ void PlannerScreen::build() {
             open_detail(snapshot_->cells[cell]);
             return;
         }
-        wake_avatar_.flash();
+        show_chrome();
         toggle_dates();
     });
 
@@ -361,40 +383,64 @@ void PlannerScreen::build() {
     bar_ = lv_container_create(root_);
     lv_obj_set_size(bar_, LV_PCT(100), kTopBarHeight);
     lv_obj_set_pos(bar_, 0, 0);
-    lv_obj_set_style_bg_opa(bar_, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(bar_, 0, 0);
+    lv_obj_set_style_bg_color(bar_, lv_color_hex(p.bg), 0);
+    lv_obj_set_style_bg_opa(bar_, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(bar_, lv_color_hex(p.rule), 0);
+    lv_obj_set_style_border_width(bar_, 1, 0);
+    lv_obj_set_style_border_side(bar_, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_pad_all(bar_, 0, 0);
-    lv_obj_set_clickable(bar_, false);
+    lv_obj_set_clickable(bar_, true);
+    lv_obj_add_event_fn(bar_, LV_EVENT_CLICKED, [this](lv_event_t *) { show_chrome(); });
     media_top_bar_build(bar_, "Planner", [] { screen_manager.pop(); }, nullptr);
 
-    lv_obj_t *week_group = plain(root_);
-    lv_obj_set_size(week_group, LV_SIZE_CONTENT, 72);
-    lv_obj_align(week_group, LV_ALIGN_TOP_MID, 0, 4);
-    lv_obj_set_flex_flow(week_group, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(week_group, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+    week_group_ = plain(root_);
+    lv_obj_set_size(week_group_, LV_SIZE_CONTENT, 72);
+    lv_obj_align(week_group_, LV_ALIGN_TOP_MID, 0, 4);
+    lv_obj_set_flex_flow(week_group_, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(week_group_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(week_group, 14, 0);
+    lv_obj_set_style_pad_column(week_group_, 14, 0);
+    lv_obj_set_clickable(week_group_, true);
+    lv_obj_add_event_fn(week_group_, LV_EVENT_CLICKED, [this](lv_event_t *) { show_chrome(); });
 
-    lv_obj_t *prev = media_icon_button(week_group, 72, &icon_48, TABLER_CIRCLE_ARROW_LEFT,
+    lv_obj_t *prev = media_icon_button(week_group_, 72, &icon_48, TABLER_CIRCLE_ARROW_LEFT,
                                        lv_color_white());
     lv_obj_add_event_fn(prev, LV_EVENT_CLICKED, [this](lv_event_t *) { change_week(-1); });
-    week_label_ = make_label(week_group, "WK --", body_font(), p.text);
+    week_label_ = make_label(week_group_, "WK --", body_font(), p.text);
     lv_obj_set_width(week_label_, 128);
     lv_obj_set_style_text_align(week_label_, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_t *next = media_icon_button(week_group, 72, &icon_48, TABLER_CIRCLE_ARROW_RIGHT,
+    lv_obj_t *next = media_icon_button(week_group_, 72, &icon_48, TABLER_CIRCLE_ARROW_RIGHT,
                                        lv_color_white());
     lv_obj_add_event_fn(next, LV_EVENT_CLICKED, [this](lv_event_t *) { change_week(1); });
 
     wake_avatar_.create(root_);
     wake_avatar_.refresh_theme(settings_shelf_dark(), benben);
+    {
+        std::lock_guard<std::mutex> lock(cache_mutex_);
+        if (cache_snapshot_) {
+            snapshot_ = cache_snapshot_;
+            if (snapshot_->number > 0) {
+                week_request_ = week_key(snapshot_->year, snapshot_->number);
+            }
+        }
+    }
     update_week_label();
     rebuild_board();
+    hide_chrome();
 }
 
 void PlannerScreen::onEnter() {
     eco_screen::hold_awake(true);
     const bool benben = settings_shelf_benben();
     wake_avatar_.refresh_theme(settings_shelf_dark(), benben);
+    if (!chrome_timer_) {
+        chrome_timer_ = lv_timer_create([](lv_timer_t *timer) {
+            auto *self = static_cast<PlannerScreen *>(lv_timer_get_user_data(timer));
+            if (self->chrome_visible_ && lv_tick_get() >= self->chrome_until_ms_) {
+                self->hide_chrome();
+            }
+        }, 200, this);
+    }
     start_fetch();
 }
 
@@ -402,8 +448,27 @@ void PlannerScreen::onExit() {
     eco_screen::hold_awake(false);
     generation_.fetch_add(1);
     loading_.store(false);
+    if (chrome_timer_) {
+        lv_timer_delete(chrome_timer_);
+        chrome_timer_ = nullptr;
+    }
     close_detail();
     wake_avatar_.destroy();
+}
+
+void PlannerScreen::show_chrome() {
+    if (!bar_ || !week_group_) return;
+    lv_obj_set_hidden(bar_, false);
+    lv_obj_set_hidden(week_group_, false);
+    chrome_visible_ = true;
+    chrome_until_ms_ = lv_tick_get() + kChromeHoldMs;
+    wake_avatar_.flash(kChromeHoldMs);
+}
+
+void PlannerScreen::hide_chrome() {
+    if (bar_) lv_obj_set_hidden(bar_, true);
+    if (week_group_) lv_obj_set_hidden(week_group_, true);
+    chrome_visible_ = false;
 }
 
 void PlannerScreen::update_week_label() {
@@ -421,7 +486,7 @@ void PlannerScreen::update_week_label() {
 }
 
 void PlannerScreen::update_day_labels() {
-    const Palette p = palette_for(settings_shelf_benben());
+    const Palette p = palette_for(settings_shelf_benben(), settings_shelf_dark());
     for (int i = 0; i < 7; i++) {
         lv_obj_t *label = day_label_[i];
         if (!label) continue;
@@ -453,6 +518,7 @@ void PlannerScreen::change_week(int delta) {
     step_week(year, week, delta);
     week_request_ = week_key(year, week);
     update_week_label();
+    show_chrome();
     start_fetch();
 }
 
@@ -499,6 +565,7 @@ void PlannerScreen::fetch_task(void *arg) {
         snapshot->number = json_int(body, "number", 0);
         snapshot->year = json_int(body, "year", 0);
         snapshot->today_d = json_int(body, "today_d", -1);
+        snapshot->hour = json_int(body, "hour", -1);
         snapshot->dates = json_string_array(body, "dates");
         for (const std::string &row : json_objects(body, "cells")) {
             Cell cell;
@@ -544,13 +611,17 @@ void PlannerScreen::apply_snapshot(std::shared_ptr<Snapshot> snapshot) {
     if (snapshot_ && snapshot_->number > 0) {
         week_request_.clear();
     }
+    if (snapshot_ && snapshot_->ok) {
+        std::lock_guard<std::mutex> lock(cache_mutex_);
+        cache_snapshot_ = snapshot_;
+    }
     update_week_label();
     update_day_labels();
     rebuild_board();
 }
 
 void PlannerScreen::rebuild_board() {
-    const Palette p = palette_for(settings_shelf_benben());
+    const Palette p = palette_for(settings_shelf_benben(), settings_shelf_dark());
     if (board_) {
         lv_obj_delete(board_);
         board_ = nullptr;
@@ -559,11 +630,22 @@ void PlannerScreen::rebuild_board() {
     for (int i = 0; i < 7; i++) day_label_[i] = nullptr;
 
     board_ = plain(root_);
-    lv_obj_set_pos(board_, 0, kTopBarHeight);
+    lv_obj_set_pos(board_, 0, 0);
     lv_obj_set_size(board_, LV_PCT(100), kDayHeaderHeight + kBodyHeight);
     lv_obj_set_style_pad_hor(board_, kPadHor, 0);
     lv_obj_set_flex_flow(board_, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(board_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+
+    auto add_rule = [&](lv_obj_t *parent, int32_t height) {
+        lv_obj_t *rule = plain(parent);
+        lv_obj_set_size(rule, 1, height);
+        lv_obj_set_style_bg_color(rule, lv_color_hex(p.rule), 0);
+        lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
+        return rule;
+    };
+    const int today_d = snapshot_ ? snapshot_->today_d : -1;
+    const int now_hour = snapshot_ ? snapshot_->hour : -1;
+    const int now_band = (now_hour >= 6 && now_hour < 24) ? (now_hour - 6) / 2 : -1;
 
     // Day header row: [gutter spacer 96][rule 1][7 labels].
     lv_obj_t *header = plain(board_);
@@ -571,17 +653,19 @@ void PlannerScreen::rebuild_board() {
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_spacer_create(header, kGutterWidth, 1, 0);
-    lv_obj_t *header_rule = plain(header);
-    lv_obj_set_size(header_rule, 1, kDayHeaderHeight);
-    lv_obj_set_style_bg_color(header_rule, lv_color_hex(p.rule), 0);
-    lv_obj_set_style_bg_opa(header_rule, LV_OPA_COVER, 0);
+    add_rule(header, kDayHeaderHeight);
     for (int i = 0; i < 7; i++) {
         lv_obj_t *label = make_label(header, kDays[i], body_font(), p.muted);
         lv_obj_set_size(label, 0, kDayHeaderHeight);
         lv_obj_set_flex_grow(label, 1);
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_style_pad_top(label, 6, 0);
+        lv_obj_set_style_pad_top(label, 8, 0);
+        if (i == today_d) {
+            lv_obj_set_style_bg_color(label, lv_color_hex(p.today_bg), 0);
+            lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
+        }
         day_label_[i] = label;
+        if (i < 6) add_rule(header, kDayHeaderHeight);
     }
 
     // Body row: [gutter 96][rule 1][7 columns].
@@ -605,10 +689,7 @@ void PlannerScreen::rebuild_board() {
         lv_obj_set_style_pad_top(label, 4, 0);
     }
 
-    lv_obj_t *body_rule = plain(body);
-    lv_obj_set_size(body_rule, 1, kBodyHeight);
-    lv_obj_set_style_bg_color(body_rule, lv_color_hex(p.rule), 0);
-    lv_obj_set_style_bg_opa(body_rule, LV_OPA_COVER, 0);
+    add_rule(body, kBodyHeight);
 
     // Hour lookup: index into snapshot_->cells for each (day, hour).
     int by_hour[7][24];
@@ -677,10 +758,16 @@ void PlannerScreen::rebuild_board() {
         lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(column, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                               LV_FLEX_ALIGN_START);
+        const bool today_column = d == today_d;
+        if (today_column) {
+            lv_obj_set_style_bg_color(column, lv_color_hex(p.today_bg), 0);
+            lv_obj_set_style_bg_opa(column, LV_OPA_COVER, 0);
+        }
 
         for (int b = 0; b < 9; b++) {
             const int i0 = by_hour[d][6 + b * 2];
             const int i1 = by_hour[d][7 + b * 2];
+            const bool current_band = today_column && b == now_band;
             lv_obj_t *band = plain(column);
             lv_obj_set_size(band, LV_PCT(100), kBandHeight);
             lv_obj_set_style_margin_bottom(band, kBandGap, 0);
@@ -698,6 +785,12 @@ void PlannerScreen::rebuild_board() {
                 lv_obj_set_style_border_width(band, 0, 0);
                 add_icon(band, cell);
                 add_status_dot(band, cell);
+                if (current_band) {
+                    // The block running now: an accent outline.
+                    lv_obj_set_style_border_width(band, 2, 0);
+                    lv_obj_set_style_border_color(band, lv_color_hex(p.accent), 0);
+                    lv_obj_set_style_border_opa(band, LV_OPA_COVER, 0);
+                }
                 if (common[d][b]) {
                     lv_obj_t *line = plain(band);
                     lv_obj_set_size(line, LV_PCT(100), 2);
@@ -729,9 +822,15 @@ void PlannerScreen::rebuild_board() {
                 lv_obj_set_style_bg_opa(cell_box, LV_OPA_COVER, 0);
                 add_icon(cell_box, cell);
                 add_status_dot(cell_box, cell);
+                if (current_band && 6 + b * 2 + half == now_hour) {
+                    lv_obj_set_style_border_width(cell_box, 2, 0);
+                    lv_obj_set_style_border_color(cell_box, lv_color_hex(p.accent), 0);
+                    lv_obj_set_style_border_opa(cell_box, LV_OPA_COVER, 0);
+                }
                 blocks.push_back({ cell_box, idx });
             }
         }
+        if (d < 6) add_rule(body, kBodyHeight);
     }
 
     if (snapshot_ && !snapshot_->ok) {
@@ -743,6 +842,11 @@ void PlannerScreen::rebuild_board() {
     }
 
     lv_obj_update_layout(root_);
+    // The board is rebuilt on every snapshot; keep the chrome and the avatar
+    // above it so the top bar reads cleanly when it appears.
+    if (bar_) lv_obj_move_foreground(bar_);
+    if (week_group_) lv_obj_move_foreground(week_group_);
+    wake_avatar_.raise();
     for (const BlockRef &ref : blocks) {
         lv_area_t area = {};
         lv_obj_get_coords(ref.obj, &area);
@@ -766,7 +870,7 @@ bool PlannerScreen::hit_test(const lv_point_t &point, int *cell_out) const {
 
 void PlannerScreen::open_detail(const Cell &cell) {
     close_detail();
-    const Palette p = palette_for(settings_shelf_benben());
+    const Palette p = palette_for(settings_shelf_benben(), settings_shelf_dark());
     detail_ = lv_obj_create(root_);
     lv_obj_remove_style_all(detail_);
     lv_obj_set_size(detail_, LV_PCT(100), LV_PCT(100));

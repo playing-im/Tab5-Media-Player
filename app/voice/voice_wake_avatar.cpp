@@ -89,6 +89,10 @@ void VoiceWakeAvatar::flash(uint32_t ms) {
     show();
 }
 
+void VoiceWakeAvatar::raise() {
+    if (box_) lv_obj_move_foreground(box_);
+}
+
 void VoiceWakeAvatar::timer_cb(lv_timer_t *timer) {
     auto *self = static_cast<VoiceWakeAvatar *>(lv_timer_get_user_data(timer));
     if (self) self->update();

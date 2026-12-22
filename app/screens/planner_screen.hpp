@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,7 @@ private:
         int number = 0;
         int year = 0;
         int today_d = -1;
+        int hour = -1;  // current Shanghai hour (0..23)
         std::vector<std::string> dates;
         std::vector<Cell> cells;
     };
@@ -71,8 +73,11 @@ private:
     void open_detail(const Cell &cell);
     void close_detail();
     bool hit_test(const lv_point_t &point, int *cell_out) const;
+    void show_chrome();
+    void hide_chrome();
 
     lv_obj_t *bar_ = nullptr;
+    lv_obj_t *week_group_ = nullptr;
     lv_obj_t *week_label_ = nullptr;
     lv_obj_t *board_ = nullptr;
     lv_obj_t *gesture_ = nullptr;
@@ -87,4 +92,13 @@ private:
     bool show_dates_ = false;
     bool swiped_ = false;
     lv_point_t press_ = {};
+    lv_timer_t *chrome_timer_ = nullptr;
+    bool chrome_visible_ = false;
+    uint32_t chrome_until_ms_ = 0;
+
+    // Last good feed, kept across screen instances: re-entering the planner
+    // paints the last week (and its WK number) immediately, then refreshes
+    // that same week in the background.
+    static std::mutex cache_mutex_;
+    static std::shared_ptr<Snapshot> cache_snapshot_;
 };
