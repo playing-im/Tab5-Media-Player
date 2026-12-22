@@ -45,6 +45,7 @@ static constexpr uint32_t kErrorBubbleTimeoutMs = 7000;
 static constexpr uint32_t kErrorBubbleFadeMs = 350;
 static constexpr uint32_t kHealthPollMs = 2000;
 static constexpr uint32_t kVoiceBlinkMs = 600;
+static constexpr uint32_t kVoiceMissMs = 3000;
 static constexpr lv_opa_t kVoiceBlinkDim = LV_OPA_40;
 static constexpr int kHealthTimeoutS = 2;
 static constexpr uint32_t kSky = 0x38BDF8;
@@ -368,6 +369,20 @@ void HyggeShelfScreen::build() {
     lv_obj_set_size(avatar_image_, 56, 56);
     lv_obj_set_clickable(avatar_image_, false);
     lv_obj_center(avatar_image_);
+    // A ring around the avatar marks a wake word that matched no command.
+    // It is a separate object because the avatar image covers the button's
+    // own border.
+    voice_miss_ring_ = lv_obj_create(avatar_);
+    lv_obj_remove_style_all(voice_miss_ring_);
+    lv_obj_set_size(voice_miss_ring_, 64, 64);
+    lv_obj_set_style_radius(voice_miss_ring_, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(voice_miss_ring_, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(voice_miss_ring_, 3, 0);
+    lv_obj_set_style_border_color(voice_miss_ring_, lv_color_hex(kAmber), 0);
+    lv_obj_set_style_border_opa(voice_miss_ring_, LV_OPA_COVER, 0);
+    lv_obj_set_clickable(voice_miss_ring_, false);
+    lv_obj_center(voice_miss_ring_);
+    lv_obj_add_flag(voice_miss_ring_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_event_fn(avatar_, LV_EVENT_CLICKED, [this](lv_event_t *) {
         open_persona_menu();
     });
@@ -466,16 +481,50 @@ void HyggeShelfScreen::onEnter() {
 void HyggeShelfScreen::update_voice_blink() {
     if (!avatar_image_) return;
     const VoiceEngineStatus status = voice_engine_status();
+    if (status.miss_count != voice_miss_count_) {
+        voice_miss_count_ = status.miss_count;
+        start_voice_miss();
+    }
     const bool listening = std::strcmp(status.state, "listen") == 0;
     if (listening != voice_listening_) {
         voice_listening_ = listening;
         voice_blink_on_ = false;
         lv_obj_set_style_image_opa(avatar_image_, LV_OPA_COVER, 0);
     }
-    if (!listening) return;
-    voice_blink_on_ = !voice_blink_on_;
-    lv_obj_set_style_image_opa(avatar_image_,
-                               voice_blink_on_ ? LV_OPA_COVER : kVoiceBlinkDim, 0);
+    if (listening) {
+        voice_blink_on_ = !voice_blink_on_;
+        lv_obj_set_style_image_opa(avatar_image_,
+                                   voice_blink_on_ ? LV_OPA_COVER : kVoiceBlinkDim, 0);
+    }
+    if (!voice_miss_active_) return;
+    const uint32_t now = lv_tick_get();
+    if (now >= voice_miss_until_ms_) {
+        voice_miss_active_ = false;
+        voice_miss_blink_on_ = false;
+        if (voice_miss_ring_) lv_obj_add_flag(voice_miss_ring_, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    voice_miss_blink_on_ = !voice_miss_blink_on_;
+    if (voice_miss_ring_) {
+        lv_obj_set_style_border_opa(voice_miss_ring_,
+                                     voice_miss_blink_on_ ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    }
+}
+
+void HyggeShelfScreen::start_voice_miss() {
+    if (!avatar_) return;
+    // A wake word that produced no command: mark the avatar with the member
+    // accent (Hygge amber, Benben sky blue) for three seconds.
+    const Palette &p = palette();
+    voice_miss_active_ = true;
+    voice_miss_blink_on_ = true;
+    voice_miss_until_ms_ = lv_tick_get() + kVoiceMissMs;
+    if (voice_miss_ring_) {
+        lv_obj_set_style_border_color(voice_miss_ring_, lv_color_hex(p.accent), 0);
+        lv_obj_set_style_border_opa(voice_miss_ring_, LV_OPA_COVER, 0);
+        lv_obj_clear_flag(voice_miss_ring_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(voice_miss_ring_);
+    }
 }
 
 void HyggeShelfScreen::onAppear() {

@@ -93,6 +93,7 @@ private:
     void schedule_health_check();
     void finish_health_check(bool healthy);
     void update_voice_blink();
+    void start_voice_miss();
     static void health_task(void *arg);
     void schedule_quote_prefetch();
     static void quote_prefetch_task(void *arg);
@@ -152,6 +153,7 @@ private:
     lv_obj_t *page_label_ = nullptr;
     lv_obj_t *avatar_ = nullptr;
     lv_obj_t *avatar_image_ = nullptr;
+    lv_obj_t *voice_miss_ring_ = nullptr;
     lv_obj_t *list_ = nullptr;
     WatchingLoader loader_;
     lv_timer_t *retry_timer_ = nullptr;
@@ -161,6 +163,10 @@ private:
     lv_timer_t *voice_timer_ = nullptr;
     bool voice_listening_ = false;
     bool voice_blink_on_ = false;
+    bool voice_miss_active_ = false;
+    bool voice_miss_blink_on_ = false;
+    uint32_t voice_miss_until_ms_ = 0;
+    unsigned voice_miss_count_ = 0;
     bool error_bubble_shown_ = false;
     bool health_checking_ = false;
     bool quote_prefetching_ = false;

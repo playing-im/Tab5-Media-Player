@@ -2,10 +2,19 @@
 #pragma once
 #include "lvgl.hpp"
 
-// Blinking top-right avatar overlay for full-screen modes that hide the shelf
-// toolbar. It appears only while the voice engine is in the wake/listening
-// window (state == "listen"), pulsing the avatar image between full and dim
-// opacity, then hides again when the command window closes.
+// Top-right avatar overlay for full-screen modes (Music, Quote) that hide the
+// shelf toolbar.
+//
+// While the voice engine listens (state == "listen") the avatar shows and its
+// image pulses between full and dim opacity. When a wake word opened a
+// command window that closed without a matched command, the avatar stays for
+// three seconds with a blinking border in the member colour (Hygge amber,
+// Benben sky blue) and then disappears.
+//
+// The image is the transparent avatar cutout (public/avatar/{hygge,benben}.png
+// from the benben.im / hygge.im portals). The circle behind it is fully
+// transparent: a tinted backdrop fought with the Quote/Music artwork, so the
+// member colour only shows up as the miss border.
 class VoiceWakeAvatar {
 public:
     VoiceWakeAvatar() = default;
@@ -20,6 +29,9 @@ public:
 private:
     static void timer_cb(lv_timer_t *timer);
     void update();
+    void show();
+    void hide();
+    void start_miss();
 
     lv_obj_t *box_ = nullptr;
     lv_obj_t *image_ = nullptr;
@@ -28,4 +40,8 @@ private:
     bool blink_on_ = false;
     bool dark_ = false;
     bool benben_ = false;
+    bool miss_active_ = false;
+    bool miss_blink_on_ = false;
+    uint32_t miss_until_ms_ = 0;
+    unsigned last_miss_count_ = 0;
 };

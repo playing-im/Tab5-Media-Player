@@ -12,6 +12,18 @@
       "width": 56,
       "height": 56
     },
+    "haji_avatar_cutout": {
+      "file": "images/haji-avatar-cutout.png",
+      "format": "RGB565A8",
+      "width": 56,
+      "height": 56
+    },
+    "benben_avatar_cutout": {
+      "file": "images/benben-avatar-cutout.png",
+      "format": "RGB565A8",
+      "width": 56,
+      "height": 56
+    },
     "watching_mark_00": {
       "file": "images/watching-mark-00.png",
       "format": "RGB565A8",
