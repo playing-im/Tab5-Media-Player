@@ -255,7 +255,7 @@ void step_week(int &year, int &week, int delta) {
 }
 
 std::string week_key(int year, int week) {
-    char buffer[16];
+    char buffer[32];
     std::snprintf(buffer, sizeof(buffer), "%04d-W%02d", year, week);
     return buffer;
 }
