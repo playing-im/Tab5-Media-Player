@@ -171,15 +171,27 @@ def check_series(
     failures: list[str] = []
     if not rows:
         return [f"{name}: no samples"]
-    int_free = [r["int_free"] for r in rows]
-    psram_free = [r["psram_free"] for r in rows]
-    largest = min(r["int_largest"] for r in rows)
+    # The first measured cycle can still take a one-time hit - a poster or a
+    # quote landing in the cache after the warm-up. A leak shows in every
+    # later cycle, so the slope and the drop are measured on the steady part
+    # (everything after that first sample).
+    steady = rows[1:] if len(rows) > 2 else rows
+    if len(steady) < len(rows):
+        print(
+            f"  {name}: one-time step after warm-up: "
+            f"int {rows[0]['int_free'] - rows[1]['int_free']:+d} B, "
+            f"psram {rows[0]['psram_free'] - rows[1]['psram_free']:+d} B",
+            flush=True,
+        )
+    int_free = [r["int_free"] for r in steady]
+    psram_free = [r["psram_free"] for r in steady]
+    largest = min(r["int_largest"] for r in steady)
     int_leak_slope = -slope(int_free)
     psram_leak_slope = -slope(psram_free)
     int_drop = int_free[0] - int_free[-1]
     print(
         f"  {name}: int leak slope {int_leak_slope:+.1f} B/cycle, "
-        f"drop {int_drop:+d} B over {len(rows)} cycle(s); "
+        f"drop {int_drop:+d} B over {len(steady)} cycle(s); "
         f"psram leak slope {psram_leak_slope:+.1f} B/cycle; "
         f"min int_largest {largest}",
         flush=True,
