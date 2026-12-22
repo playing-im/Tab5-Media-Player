@@ -401,14 +401,18 @@ void PlannerScreen::build() {
     lv_obj_set_clickable(week_group_, true);
     lv_obj_add_event_fn(week_group_, LV_EVENT_CLICKED, [this](lv_event_t *) { show_chrome(); });
 
+    // The week arrows follow the theme: white icons on the dark bar, the
+    // palette's ink on the light bar (the same as the WK label / back button).
+    const lv_color_t arrow_color =
+        settings_shelf_dark() ? lv_color_white() : lv_color_hex(p.text);
     lv_obj_t *prev = media_icon_button(week_group_, 72, &icon_48, TABLER_CIRCLE_ARROW_LEFT,
-                                       lv_color_white());
+                                       arrow_color);
     lv_obj_add_event_fn(prev, LV_EVENT_CLICKED, [this](lv_event_t *) { change_week(-1); });
     week_label_ = make_label(week_group_, "WK --", body_font(), p.text);
     lv_obj_set_width(week_label_, 128);
     lv_obj_set_style_text_align(week_label_, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_t *next = media_icon_button(week_group_, 72, &icon_48, TABLER_CIRCLE_ARROW_RIGHT,
-                                       lv_color_white());
+                                       arrow_color);
     lv_obj_add_event_fn(next, LV_EVENT_CLICKED, [this](lv_event_t *) { change_week(1); });
 
     wake_avatar_.create(root_);
