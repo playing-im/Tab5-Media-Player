@@ -73,7 +73,7 @@ Palette palette_for(bool benben, bool dark) {
     p.text = 0x1C1917;
     p.muted = 0x57534E;
     p.underline = 0xF59E0B;
-    p.today_bg = 0xE7E5E4;  // stone-200 (neutral today tint in light)
+    p.today_bg = 0xA8A29E;  // stone-400 (dark grey today highlight in light)
     p.empty_opa = static_cast<lv_opa_t>(255 * 45 / 100);
     p.accent = benben ? 0x0369A1 : 0xB45309;
     return p;
@@ -422,6 +422,7 @@ void PlannerScreen::build() {
                                        arrow_color);
     lv_obj_add_event_fn(next, LV_EVENT_CLICKED, [this](lv_event_t *) { change_week(1); });
 
+    if (on_avatar_click_) wake_avatar_.set_on_click(on_avatar_click_);
     wake_avatar_.create(root_);
     // Centre the 64 px avatar box on the 80 px top bar's midline (the back
     // button's 72 px button is centred there too): top = (80 - 64) / 2 = 8.

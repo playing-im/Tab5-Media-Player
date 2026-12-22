@@ -1480,7 +1480,15 @@ void HyggeShelfScreen::open_clock() {
 }
 
 void HyggeShelfScreen::open_planner() {
-    screen_manager.push(std::make_shared<PlannerScreen>());
+    std::weak_ptr<HyggeShelfScreen> weak = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
+    screen_manager.push(std::make_shared<PlannerScreen>([weak] {
+        if (auto self = weak.lock()) {
+            // Tapping the planner's avatar returns to the shelf and opens its
+            // persona menu (the same popover the shelf's avatar opens).
+            screen_manager.pop();
+            self->open_persona_menu();
+        }
+    }));
 }
 
 void HyggeShelfScreen::open_music() {

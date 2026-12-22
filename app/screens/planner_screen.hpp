@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -18,6 +19,9 @@
 // activities are two half-cells with the seam on the hour line (Option A).
 class PlannerScreen : public Screen {
 public:
+    explicit PlannerScreen(std::function<void()> on_avatar_click = {})
+        : on_avatar_click_(std::move(on_avatar_click)) {}
+
     void build() override;
     void onEnter() override;
     void onExit() override;
@@ -87,6 +91,7 @@ private:
     std::shared_ptr<Snapshot> snapshot_;
     std::vector<HitTarget> hits_;
     std::string week_request_;
+    std::function<void()> on_avatar_click_;
     std::atomic<uint32_t> generation_{ 0 };
     std::atomic<bool> loading_{ false };
     bool show_dates_ = false;

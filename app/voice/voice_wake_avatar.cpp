@@ -35,7 +35,14 @@ void VoiceWakeAvatar::create(lv_obj_t *parent) {
     lv_obj_set_style_pad_all(box_, 0, 0);
     lv_obj_set_style_border_width(box_, 0, 0);
     lv_obj_set_scrollable(box_, false);
-    lv_obj_set_clickable(box_, false);
+    if (on_click_) {
+        lv_obj_set_clickable(box_, true);
+        lv_obj_add_event_fn(box_, LV_EVENT_CLICKED, [this](lv_event_t *) {
+            if (on_click_) on_click_();
+        });
+    } else {
+        lv_obj_set_clickable(box_, false);
+    }
     lv_obj_set_floating(box_, true);
     lv_obj_align(box_, LV_ALIGN_TOP_RIGHT, -margin_right_, margin_top_);
     lv_obj_add_flag(box_, LV_OBJ_FLAG_HIDDEN);
@@ -96,6 +103,19 @@ void VoiceWakeAvatar::set_margins(int32_t right, int32_t top) {
     margin_right_ = right;
     margin_top_ = top;
     if (box_) lv_obj_align(box_, LV_ALIGN_TOP_RIGHT, -margin_right_, margin_top_);
+}
+
+void VoiceWakeAvatar::set_on_click(std::function<void()> fn) {
+    on_click_ = std::move(fn);
+    if (!box_) return;
+    if (on_click_) {
+        lv_obj_set_clickable(box_, true);
+        lv_obj_add_event_fn(box_, LV_EVENT_CLICKED, [this](lv_event_t *) {
+            if (on_click_) on_click_();
+        });
+    } else {
+        lv_obj_set_clickable(box_, false);
+    }
 }
 
 void VoiceWakeAvatar::clear_flash() {

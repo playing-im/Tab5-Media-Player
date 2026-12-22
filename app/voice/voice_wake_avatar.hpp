@@ -2,6 +2,8 @@
 #pragma once
 #include "lvgl.hpp"
 
+#include <functional>
+
 // Top-right avatar overlay for full-screen modes (Music, Quote) that hide the
 // shelf toolbar.
 //
@@ -33,6 +35,9 @@ public:
     void set_margins(int32_t right, int32_t top);
     // End a flash() early (tapping the planner again dismisses its top row).
     void clear_flash();
+    // Optional tap handler for the avatar itself (the planner opens the
+    // persona menu from it). Without one the overlay stays non-clickable.
+    void set_on_click(std::function<void()> fn);
 
 private:
     static void timer_cb(lv_timer_t *timer);
@@ -54,5 +59,6 @@ private:
     uint32_t flash_until_ms_ = 0;
     int32_t margin_right_ = 18;
     int32_t margin_top_ = 18;
+    std::function<void()> on_click_;
     unsigned last_miss_count_ = 0;
 };
