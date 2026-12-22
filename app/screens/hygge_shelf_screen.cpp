@@ -45,6 +45,10 @@ static constexpr uint32_t kErrorBubble = 0x44403C;
 static constexpr uint32_t kErrorBubbleTimeoutMs = 7000;
 static constexpr uint32_t kErrorBubbleFadeMs = 350;
 static constexpr uint32_t kHealthPollMs = 2000;
+// A health probe normally finishes inside its 2 s timeout; if a probe never
+// reports back (task creation or async-queue hiccup), re-arm after this so
+// the shelf cannot stop polling for good.
+static constexpr uint32_t kHealthStaleMs = 8000;
 static constexpr uint32_t kVoiceBlinkMs = 600;
 static constexpr uint32_t kVoiceMissMs = 3000;
 static constexpr lv_opa_t kVoiceBlinkDim = LV_OPA_40;
@@ -544,6 +548,7 @@ void HyggeShelfScreen::onAppear() {
         status_.clear();
     }
     rebuild_list();
+    if (health_timer_) schedule_health_check();
 }
 
 void HyggeShelfScreen::open_settings() {
@@ -856,8 +861,12 @@ void HyggeShelfScreen::quote_prefetch_task(void *arg) {
 }
 
 void HyggeShelfScreen::schedule_health_check() {
-    if (health_checking_) return;
+    if (health_checking_) {
+        if (lv_tick_elaps(health_check_started_ms_) < kHealthStaleMs) return;
+        health_checking_ = false;
+    }
     health_checking_ = true;
+    health_check_started_ms_ = lv_tick_get();
     auto self = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
     auto *context = new HealthTaskContext{ self };
 #ifdef ESP_PLATFORM
@@ -879,11 +888,17 @@ void HyggeShelfScreen::finish_health_check(bool healthy) {
     if (!health_timer_) return;
     if (healthy) {
         schedule_quote_prefetch();
-        if (health_error_.empty()) return;
-        health_error_.clear();
-        if (status_.rfind("Station unavailable", 0) == 0) status_.clear();
+        bool changed = false;
+        if (!health_error_.empty()) {
+            health_error_.clear();
+            changed = true;
+        }
+        if (status_.rfind("Station unavailable", 0) == 0) {
+            status_.clear();
+            changed = true;
+        }
         if (!loaded_ && !loading_) start_loading();
-        rebuild_toolbar();
+        if (changed || error_bubble_shown_) rebuild_toolbar();
         return;
     }
     const std::string message = station_unavailable_message();

@@ -170,6 +170,7 @@ private:
     unsigned voice_miss_count_ = 0;
     bool error_bubble_shown_ = false;
     bool health_checking_ = false;
+    uint32_t health_check_started_ms_ = 0;
     bool quote_prefetching_ = false;
     std::string shown_error_;
     std::string health_error_;
