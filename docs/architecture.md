@@ -746,6 +746,25 @@ Opening the USB-Serial-JTAG port resets the board, so every
 script cannot pick up where a previous run left off; drive the whole path from
 Home in one script.
 
+## Screen stream
+
+`app/screen_stream.{hpp,cpp}` serves the panel over HTTP on port 5089,
+started with the display: `GET /screen.jpg` (one JPEG), `GET /screen.mjpeg`
+(`multipart/x-mixed-replace; boundary=frame`) and `GET /screen/info`
+(`{width,height,readback,port}`). It is the harness `snap` capture path over a
+socket — `bsp_harness_display_read` one row at a time under `lv_lock()`, fed
+to `imgf_jpege` — so it needs `BSP_DISPLAY_CAP_READBACK` (501 with the reason
+otherwise) and the device build's `CONFIG_HARNESS`/`CONFIG_BSP_HARNESS`.
+
+The listener waits for `WIFI_STA_DEF` before binding: the Wi-Fi backend calls
+`esp_netif_init()` when the radio is switched on, not at boot, so a socket
+opened earlier has no lwIP under it and the listener would die before any
+client could ever reach it. Accepted sockets get 5 s receive and 10 s send
+timeouts so a silent client cannot hold the single listener.
+
+The host recorder is thinking's `tab5/feed/screen_record.py` (pulls
+`/screen.mjpeg` into ffmpeg; `--still`, `--info`, `--rotate`).
+
 ## Shelf persona menu, Benben clock and Hygge quote
 
 The shelf toolbar keeps only the three media tabs on the left and one 56×56
