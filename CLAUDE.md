@@ -17,7 +17,9 @@ submodule.
   device/simulator split.
 - [`docs/memory.md`](docs/memory.md) — memory hygiene: the FreeRTOS
   `vTaskDelete` / C++ destructor rule, the device leak soak test
-  (`tools/memleak_check.py`), and heap-tracing diagnosis.
+  (`tools/memleak_check.py`), heap-tracing diagnosis, and the triage table
+  for the shelf's "Station unavailable" bubble (which log line means which
+  cause).
 - [`docs/h264.md`](docs/h264.md) — the in-house H.264 decoder: memory layout,
   the two-core row pipeline, PIE facts, and how to check it bit-exact against
   ffmpeg on the host and on the board.
@@ -75,6 +77,13 @@ submodule.
 
 **Always run build/toolchain commands through `nix develop -c <cmd>`** — never
 invoke `idf.py`/`cmake`/`esptool` directly.
+
+**"Station unavailable" is not a network verdict.** The shelf shows that
+bubble for a refused port, a timed-out probe, an unreachable host, and (in the
+old firmware) for a device whose heap was too exhausted to run the probe. The
+device log names the reason (`shelf: health probe failed: <reason>`), and
+[`docs/memory.md`](docs/memory.md#triage-the-shelf-says-station-unavailable)
+has the triage table. Read the log before blaming the host.
 
 ```sh
 nix develop -c ./run.sh                                             # host simulator

@@ -16,6 +16,8 @@
 #include "ui_font.hpp"
 #include "voice/voice_engine.hpp"
 #include "wifi_manager.hpp"
+#include "esp_log.h"
+#include "heap_info.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_heap_caps.h"
@@ -29,6 +31,8 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+constexpr const char *kTAG = "shelf";
 
 static constexpr uint16_t kVideoPosterWidth = 160;
 static constexpr uint16_t kVideoPosterHeight = 90;
@@ -581,13 +585,16 @@ void HyggeShelfScreen::onExit() {
 }
 
 bool HyggeShelfScreen::http_call(const char *method, const char *path, const char *body,
-                                 std::string *response, int timeout_s) {
+                                 std::string *response, int timeout_s,
+                                 station::CallStatus *status) {
+    if (status) *status = station::CallStatus::Unreachable;
     const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (fd < 0) return false;
     timeval timeout = { timeout_s > 0 ? timeout_s : 4, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-    if (!station::connect_with_timeout(fd, station::host(), station::port(), timeout_s)) {
+    if (!station::connect_with_timeout(fd, station::host(), station::port(), timeout_s,
+                                       status)) {
         close(fd);
         return false;
     }
@@ -617,11 +624,16 @@ bool HyggeShelfScreen::http_call(const char *method, const char *path, const cha
     }
     close(fd);
     const std::size_t split = raw.find("\r\n\r\n");
-    if (split == std::string::npos) return false;
+    if (split == std::string::npos) {
+        if (status) *status = station::CallStatus::HttpError;
+        return false;
+    }
     const std::string headers = raw.substr(0, split);
     *response = raw.substr(split + 4);
-    return headers.find(" 200 ") != std::string::npos ||
-           headers.find(" 202 ") != std::string::npos;
+    const bool ok = headers.find(" 200 ") != std::string::npos ||
+                    headers.find(" 202 ") != std::string::npos;
+    if (!ok && status) *status = station::CallStatus::HttpError;
+    return ok;
 }
 
 void HyggeShelfScreen::attach_poster(Item &item, uint16_t width, uint16_t height) {
@@ -762,13 +774,15 @@ void HyggeShelfScreen::health_task(void *arg) {
         const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
         delete context;
         std::string response;
-        const bool answered = http_call("GET", "/health", nullptr, &response, kHealthTimeoutS);
+        station::CallStatus status = station::CallStatus::Ok;
+        const bool answered =
+            http_call("GET", "/health", nullptr, &response, kHealthTimeoutS, &status);
         const bool healthy =
             answered && (response.find("\"ok\": true") != std::string::npos ||
                          response.find("\"ok\":true") != std::string::npos);
         lv_lock();
-        lv_async_call([weak, healthy] {
-            if (auto self = weak.lock()) self->finish_health_check(healthy);
+        lv_async_call([weak, healthy, status] {
+            if (auto self = weak.lock()) self->finish_health_check(healthy, status);
         });
         lv_unlock();
     };
@@ -892,11 +906,14 @@ void HyggeShelfScreen::schedule_health_check() {
     }
 }
 
-void HyggeShelfScreen::finish_health_check(bool healthy) {
+void HyggeShelfScreen::finish_health_check(bool healthy, station::CallStatus status) {
     health_checking_ = false;
     if (!health_timer_) return;
     if (healthy) {
-        health_failures_ = 0;
+        if (health_failures_ > 0) {
+            ESP_LOGI(kTAG, "health: ok again after %d failed probe(s)", health_failures_);
+            health_failures_ = 0;
+        }
         schedule_quote_prefetch();
         bool changed = false;
         if (!health_error_.empty()) {
@@ -914,6 +931,18 @@ void HyggeShelfScreen::finish_health_check(bool healthy) {
     // One missed probe is not proof the station is down: the host can be busy
     // with a video resolve or the Wi-Fi can hiccup for a moment. Two
     // consecutive failures are, and only then does the shelf say so.
+    // Without a network there is nothing to say about the station: at boot
+    // the Wi-Fi is still associating, and a dropped link is not the station
+    // going away. Such a probe is logged, but it does not count against the
+    // station and it does not raise the bubble.
+    if (wifi::manager().status().state != wifi::State::Connected) {
+        ESP_LOGW(kTAG, "health probe failed: %s (no network yet, int_free=%u)",
+                 station::call_status_name(status), heap_internal_free());
+        return;
+    }
+    ESP_LOGW(kTAG, "health probe failed: %s (int_free=%u int_largest=%u psram_free=%u)",
+             station::call_status_name(status), heap_internal_free(),
+             heap_internal_largest(), heap_psram_free());
     if (++health_failures_ < 2) return;
     const std::string message = station_unavailable_message();
     const bool changed = shown_error_ != message || !error_bubble_shown_;

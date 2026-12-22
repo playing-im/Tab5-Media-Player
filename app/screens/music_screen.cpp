@@ -2,6 +2,8 @@
 #include "music_screen.hpp"
 
 #include "audio/audio_output.hpp"
+#include "esp_log.h"
+#include "heap_info.hpp"
 #include "lvgl.hpp"
 #include "screens/benben_clock_screen.hpp"
 #include "screens/hygge_quote_screen.hpp"
@@ -15,9 +17,6 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#ifdef ESP_PLATFORM
-#include "esp_heap_caps.h"
-#endif
 
 #include <algorithm>
 #include <cmath>
@@ -26,6 +25,7 @@
 #include <cstring>
 
 namespace {
+constexpr const char *kTAG = "music";
 constexpr int kCardGap = 10;
 constexpr int kCardHeight = 92;
 // 300 ms of 48 kHz stereo s16le PCM is buffered before the output opens so
@@ -549,7 +549,12 @@ void MusicScreen::state_task(void *arg) {
         delete context;
         const std::string path = "/music/state?mode=listening&theme=" + theme;
         std::string body;
-        const bool ok = station::http_call("GET", path.c_str(), nullptr, &body);
+        station::CallStatus status = station::CallStatus::Ok;
+        const bool ok = station::http_call("GET", path.c_str(), nullptr, &body, &status);
+        if (!ok) {
+            ESP_LOGW(kTAG, "music state failed: %s (int_free=%u)",
+                     station::call_status_name(status), heap_internal_free());
+        }
         lv_lock();
         lv_async_call([weak, gen, serial, ok, body] {
             if (auto self = weak.lock();

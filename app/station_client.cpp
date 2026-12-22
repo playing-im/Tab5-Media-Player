@@ -50,7 +50,20 @@ uint16_t station_port() {
 const char *host() { return station_host(); }
 uint16_t port() { return station_port(); }
 
-bool connect_with_timeout(int fd, const char *host, uint16_t port, int timeout_s) {
+const char *call_status_name(CallStatus status) {
+    switch (status) {
+        case CallStatus::Ok: return "ok";
+        case CallStatus::Refused: return "refused";
+        case CallStatus::Timeout: return "timeout";
+        case CallStatus::Unreachable: return "unreachable";
+        case CallStatus::HttpError: return "http-error";
+    }
+    return "unknown";
+}
+
+bool connect_with_timeout(int fd, const char *host, uint16_t port, int timeout_s,
+                           CallStatus *status) {
+    if (status) *status = CallStatus::Unreachable;
     sockaddr_in address = {};
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
@@ -61,6 +74,13 @@ bool connect_with_timeout(int fd, const char *host, uint16_t port, int timeout_s
     const int rc = connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address));
     if (rc != 0) {
         if (errno != EINPROGRESS) {
+            if (status) {
+                *status = (errno == ECONNREFUSED)   ? CallStatus::Refused
+                         : (errno == ETIMEDOUT)      ? CallStatus::Timeout
+                         : (errno == ENETUNREACH || errno == EHOSTUNREACH)
+                                                    ? CallStatus::Unreachable
+                                                    : CallStatus::Timeout;
+            }
             fcntl(fd, F_SETFL, flags);
             return false;
         }
@@ -70,29 +90,37 @@ bool connect_with_timeout(int fd, const char *host, uint16_t port, int timeout_s
         timeval deadline = { timeout_s > 0 ? timeout_s : 1, 0 };
         const int ready = select(fd + 1, nullptr, &writable, nullptr, &deadline);
         if (ready <= 0) {
+            if (status) *status = CallStatus::Timeout;
             fcntl(fd, F_SETFL, flags);
             return false;
         }
         int error = 0;
         socklen_t length = sizeof(error);
         if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) < 0 || error != 0) {
+            if (status) {
+                *status = (error == ECONNREFUSED) ? CallStatus::Refused
+                         : (error == ETIMEDOUT)    ? CallStatus::Timeout
+                                                   : CallStatus::Unreachable;
+            }
             fcntl(fd, F_SETFL, flags);
             return false;
         }
     }
     fcntl(fd, F_SETFL, flags);
+    if (status) *status = CallStatus::Ok;
     return true;
 }
 
 bool http_call(const char *method, const char *path, const char *body,
-               std::string *response) {
+               std::string *response, CallStatus *status) {
+    if (status) *status = CallStatus::Unreachable;
     const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (fd < 0) return false;
     const int timeout_s = 8;
     timeval timeout = { timeout_s, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-    if (!connect_with_timeout(fd, station_host(), station_port(), timeout_s)) {
+    if (!connect_with_timeout(fd, station_host(), station_port(), timeout_s, status)) {
         close(fd);
         return false;
     }
@@ -122,11 +150,16 @@ bool http_call(const char *method, const char *path, const char *body,
     }
     close(fd);
     const std::size_t split = raw.find("\r\n\r\n");
-    if (split == std::string::npos) return false;
+    if (split == std::string::npos) {
+        if (status) *status = CallStatus::HttpError;
+        return false;
+    }
     const std::string headers = raw.substr(0, split);
     *response = raw.substr(split + 4);
-    return headers.find(" 200 ") != std::string::npos ||
-           headers.find(" 202 ") != std::string::npos;
+    const bool ok = headers.find(" 200 ") != std::string::npos ||
+                    headers.find(" 202 ") != std::string::npos;
+    if (!ok && status) *status = CallStatus::HttpError;
+    return ok;
 }
 
 bool http_get_binary(const char *path, uint8_t *dest, size_t capacity,

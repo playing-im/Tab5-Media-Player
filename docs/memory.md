@@ -75,6 +75,59 @@ missed probe as a hiccup: the bubble appears after two consecutive failures
 and disappears on the next healthy answer. The bubble text carries the
 address it tried, so a host whose LAN IP changed is visible at a glance.
 
+## Triage: the shelf says "Station unavailable"
+
+Three different things produce the same bubble, and they need different
+fixes. The device log now tells them apart - read it from the serial
+console (`run.sh esp32p4 --verify ... --log`, or `idf.py monitor`):
+
+| log line | what it means |
+|---|---|
+| `shelf: health probe failed: unreachable (no network yet, int_free=…)` | the Wi-Fi is not up yet (boot). Not counted, no bubble. |
+| `shelf: health probe failed: refused (int_free=…)` | the host answered: nothing is listening on port 5090 → the station process is down. |
+| `shelf: health probe failed: timeout (int_free=…)` | the host did not answer within 2 s → the host is busy, filtered, or the link dropped. |
+| `shelf: health probe failed: unreachable (int_free=…)` | no route to the host → ARP/route problem, or the host left the LAN. |
+| `shelf: health: ok again after N failed probe(s)` | recovered; the bubble clears on this line. |
+| `planner: feed /planning?member=… failed: <reason> (int_free=…)` | the same reasons for the planner feed; `music state failed:` and `clock feed failed:` read the same way. |
+
+`int_free` in those lines is the device's internal heap. If it is in the
+single-digit kilobytes, the device is the problem (the leak class below); if
+it is tens of kilobytes, the host or the network is.
+
+Host-side checks, in this order:
+
+```sh
+cat .daemons/station.pid && ps -p "$(cat .daemons/station.pid)" -o pid,lstart,command=
+curl -s 127.0.0.1:5090/health          # {"ok": true, ...}
+tail -20 .daemons/station_healthcheck.log   # probe-fail / alarm / condition-cleared
+```
+
+`station_healthcheck.log` is the history of the station being down: an
+`alarm` line means the supervisor restarted it, and `condition-cleared`
+means it came back.
+
+The bubble needs **two consecutive** failed probes, and a probe that failed
+while the Wi-Fi was still associating is not counted at all - so a single
+hiccup, or the seconds right after a boot, never show it.
+
+### If a test stops the station
+
+The station is supervised by `scripts/station_healthcheck.py` (pid in
+`.daemons/station_healthcheck.pid`). When the station process dies and its
+pid file is still there, the supervisor restarts it through
+`scripts/station.sh start` with the same arguments it inherited - so killing
+the station process is recoverable. Do not kill the supervisor, and do not
+use `station.sh stop` (that removes the pid file, which reads as a
+deliberate stop and suppresses the restart).
+
+After a test that stopped it, restore and verify:
+
+```sh
+cat .daemons/station.pid
+ps -p "$(cat .daemons/station.pid)" -o command=   # same args as before
+curl -s 127.0.0.1:5090/health
+```
+
 ## Test strategy
 
 The layers below catch different failure modes; use all four.

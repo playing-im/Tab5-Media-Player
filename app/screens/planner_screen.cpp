@@ -3,6 +3,7 @@
 
 #include "eco_screen.hpp"
 #include "esp_log.h"
+#include "heap_info.hpp"
 #include "lvgl.hpp"
 #include "media_controls.hpp"
 #include "resources.h"
@@ -573,7 +574,8 @@ void PlannerScreen::fetch_task(void *arg) {
         std::string path = "/planning?member=" + member;
         if (!week.empty()) path += "&week=" + week;
         std::string body;
-        if (station::http_call("GET", path.c_str(), nullptr, &body)) {
+        station::CallStatus status = station::CallStatus::Ok;
+        if (station::http_call("GET", path.c_str(), nullptr, &body, &status)) {
             snapshot->ok = json_bool(body, "ok");
             snapshot->error = json_string(body, "error");
             snapshot->week = json_string(body, "week");
@@ -599,6 +601,11 @@ void PlannerScreen::fetch_task(void *arg) {
                 snapshot->cells.push_back(std::move(cell));
             }
         } else {
+            // The screen says "Station unavailable" either way; the log says
+            // why (refused = nothing is listening, timeout = host or network
+            // unreachable, http-error = the station answered with an error).
+            ESP_LOGW(kTAG, "feed %s failed: %s (int_free=%u)", path.c_str(),
+                     station::call_status_name(status), heap_internal_free());
             snapshot->error = "Station unavailable";
         }
         if (snapshot->ok) {

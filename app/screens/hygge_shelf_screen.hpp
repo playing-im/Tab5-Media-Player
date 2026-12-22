@@ -2,6 +2,7 @@
 #pragma once
 
 #include "screen.hpp"
+#include "station_client.hpp"
 #include "watching_loader.hpp"
 #include "widgets.hpp"
 
@@ -92,7 +93,7 @@ private:
     static void load_task(void *arg);
     static std::shared_ptr<LoadedShelf> fetch_shelf(const std::string &member);
     void schedule_health_check();
-    void finish_health_check(bool healthy);
+    void finish_health_check(bool healthy, station::CallStatus status);
     void update_voice_blink();
     void start_voice_miss();
     static void health_task(void *arg);
@@ -120,7 +121,8 @@ private:
     std::vector<Item> &current_items();
     const std::vector<Item> &current_items() const;
     static bool http_call(const char *method, const char *path, const char *body,
-                          std::string *response, int timeout_s = 4);
+                          std::string *response, int timeout_s = 4,
+                          station::CallStatus *status = nullptr);
 
     std::vector<Item> videos_;
     std::vector<Item> stories_;

@@ -2,6 +2,8 @@
 #include "benben_clock_screen.hpp"
 
 #include "audio/audio_output.hpp"
+#include "esp_log.h"
+#include "heap_info.hpp"
 #include "eco_screen.hpp"
 #include "lvgl.hpp"
 #include "media_controls.hpp"
@@ -23,6 +25,8 @@
 #include <vector>
 
 namespace {
+
+constexpr const char *kTAG = "clock";
 
 struct Palette {
     uint32_t bg, card, text, muted, accent, track;
@@ -374,8 +378,9 @@ void BenbenClockScreen::fetch_task(void *arg) {
         const uint32_t gen = context->generation;
         delete context;
         std::string body;
+        station::CallStatus status = station::CallStatus::Ok;
         auto snapshot = std::make_shared<Snapshot>();
-        if (station::http_call("GET", "/clock", nullptr, &body)) {
+        if (station::http_call("GET", "/clock", nullptr, &body, &status)) {
             snapshot->epoch = json_i64(body, "epoch");
             for (const std::string &row : json_objects(body, "providers")) {
                 const std::string provider = json_string(row, "provider");
@@ -388,6 +393,9 @@ void BenbenClockScreen::fetch_task(void *arg) {
                 snapshot->has[idx] = json_bool(row, "has");
             }
             snapshot->ok = snapshot->has[0] || snapshot->has[1] || snapshot->has[2];
+        } else {
+            ESP_LOGW(kTAG, "clock feed failed: %s (int_free=%u)",
+                     station::call_status_name(status), heap_internal_free());
         }
         lv_lock();
         lv_async_call([weak, snapshot, gen] {
