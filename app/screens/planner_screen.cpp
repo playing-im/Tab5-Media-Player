@@ -412,6 +412,9 @@ void PlannerScreen::build() {
     lv_obj_add_event_fn(next, LV_EVENT_CLICKED, [this](lv_event_t *) { change_week(1); });
 
     wake_avatar_.create(root_);
+    // Centre the 64 px avatar box on the 80 px top bar's midline (the back
+    // button's 72 px button is centred there too): top = (80 - 64) / 2 = 8.
+    wake_avatar_.set_margins(18, (kTopBarHeight - 64) / 2);
     wake_avatar_.refresh_theme(settings_shelf_dark(), benben);
     {
         std::lock_guard<std::mutex> lock(cache_mutex_);

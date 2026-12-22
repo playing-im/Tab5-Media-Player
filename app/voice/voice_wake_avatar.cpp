@@ -11,7 +11,6 @@ constexpr uint32_t kWakeBlinkMs = 600;
 constexpr lv_opa_t kWakeBlinkDim = LV_OPA_40;
 constexpr int32_t kAvatarSize = 56;
 constexpr int32_t kAvatarCircle = 64;
-constexpr int32_t kAvatarMargin = 18;
 constexpr uint32_t kMissMs = 3000;
 constexpr uint32_t kHyggeAccent = 0xF59E0B;  // amber
 constexpr uint32_t kBenbenAccent = 0x38BDF8;  // sky
@@ -38,7 +37,7 @@ void VoiceWakeAvatar::create(lv_obj_t *parent) {
     lv_obj_set_scrollable(box_, false);
     lv_obj_set_clickable(box_, false);
     lv_obj_set_floating(box_, true);
-    lv_obj_align(box_, LV_ALIGN_TOP_RIGHT, -kAvatarMargin, kAvatarMargin);
+    lv_obj_align(box_, LV_ALIGN_TOP_RIGHT, -margin_right_, margin_top_);
     lv_obj_add_flag(box_, LV_OBJ_FLAG_HIDDEN);
 
     image_ = lv_image_create(box_);
@@ -91,6 +90,12 @@ void VoiceWakeAvatar::flash(uint32_t ms) {
 
 void VoiceWakeAvatar::raise() {
     if (box_) lv_obj_move_foreground(box_);
+}
+
+void VoiceWakeAvatar::set_margins(int32_t right, int32_t top) {
+    margin_right_ = right;
+    margin_top_ = top;
+    if (box_) lv_obj_align(box_, LV_ALIGN_TOP_RIGHT, -margin_right_, margin_top_);
 }
 
 void VoiceWakeAvatar::timer_cb(lv_timer_t *timer) {

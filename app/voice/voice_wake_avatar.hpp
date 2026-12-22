@@ -29,6 +29,8 @@ public:
     void flash(uint32_t ms = 2000);
     // Keep the overlay above objects created later (the planner board).
     void raise();
+    // Move the overlay in the top-right corner (default 18/18 px margins).
+    void set_margins(int32_t right, int32_t top);
 
 private:
     static void timer_cb(lv_timer_t *timer);
@@ -48,5 +50,7 @@ private:
     bool miss_blink_on_ = false;
     uint32_t miss_until_ms_ = 0;
     uint32_t flash_until_ms_ = 0;
+    int32_t margin_right_ = 18;
+    int32_t margin_top_ = 18;
     unsigned last_miss_count_ = 0;
 };
