@@ -12,6 +12,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include "bsp.h"
@@ -25,6 +26,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#ifdef ESP_PLATFORM
+#include "esp_netif.h"
+#endif
 #ifndef ESP_PLATFORM
 #include <signal.h>
 #endif
@@ -257,21 +261,31 @@ void stream_mjpeg(int fd, const Request &req) {
     }
 }
 
+// Read the request line only — the client may send the request line and the
+// headers in separate segments, and a client that sends nothing must not hold
+// the single listener. The socket's SO_RCVTIMEO bounds the wait.
+bool read_request_line(int fd, char *buf, size_t capacity) {
+    size_t used = 0;
+    while (used + 1 < capacity) {
+        const ssize_t n = recv(fd, buf + used, capacity - 1 - used, 0);
+        if (n <= 0) break;
+        used += (size_t)n;
+        buf[used] = '\0';
+        if (memchr(buf, '\n', used)) break;
+    }
+    if (used == 0) return false;
+    char *eol = strchr(buf, '\n');
+    if (eol) *eol = '\0';
+    const size_t len = strlen(buf);
+    if (len > 0 && buf[len - 1] == '\r') buf[len - 1] = '\0';
+    return buf[0] != '\0';
+}
+
 void handle_client(int fd) {
     char buf[kReadRequestBytes];
-    const ssize_t n = recv(fd, buf, sizeof(buf) - 1, 0);
-    if (n <= 0) return;
-    buf[n] = '\0';
+    buf[0] = '\0';
     // Only the request line matters: "METHOD target HTTP/1.x".
-    const char *eol = strchr(buf, '\n');
-    if (eol) {
-        // Trim at the end of the request line; only "METHOD target HTTP/1.x"
-        // matters.
-        buf[(size_t)(eol - buf)] = '\0';
-    }
-    // Strip a trailing CR.
-    const size_t l = strlen(buf);
-    if (l > 0 && buf[l - 1] == '\r') buf[l - 1] = '\0';
+    if (!read_request_line(fd, buf, sizeof(buf))) return;
 
     const Request req = parse_request(buf);
     if (req.path == "/screen.jpg") {
@@ -296,13 +310,15 @@ void handle_client(int fd) {
     }
 }
 
-void listener_task(void *) {
+void set_socket_timeout(int fd, int option, int seconds) {
+    timeval tv = {};
+    tv.tv_sec = seconds;
+    setsockopt(fd, SOL_SOCKET, option, &tv, sizeof(tv));
+}
+
+int open_listener() {
     const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (fd < 0) {
-        ESP_LOGE(kTag, "socket: %s", std::strerror(errno));
-        vTaskDelete(nullptr);
-        return;
-    }
+    if (fd < 0) return -1;
     const int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
     sockaddr_in address = {};
@@ -310,10 +326,39 @@ void listener_task(void *) {
     address.sin_addr.s_addr = htonl(INADDR_ANY);
     address.sin_port = htons(kPort);
     if (bind(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0 || listen(fd, 2) != 0) {
-        ESP_LOGE(kTag, "cannot listen on port %u: %s", (unsigned)kPort, std::strerror(errno));
         close(fd);
-        vTaskDelete(nullptr);
-        return;
+        return -1;
+    }
+    return fd;
+}
+
+#ifdef ESP_PLATFORM
+// The Wi-Fi backend calls esp_netif_init() when the radio is switched on, not
+// at boot (with the radio off the board spends no internal SRAM on it). A
+// socket() before that has no lwIP under it, and the task would die silently —
+// so wait for the station netif the backend creates, then bind.
+bool network_stack_ready() {
+    return esp_netif_get_handle_from_ifkey("WIFI_STA_DEF") != nullptr;
+}
+#endif
+
+void listener_task(void *) {
+    int fd = -1;
+    bool warned = false;
+    while (fd < 0) {
+        bool ready = true;
+#ifdef ESP_PLATFORM
+        ready = network_stack_ready();
+#endif
+        if (ready) fd = open_listener();
+        if (fd < 0) {
+            if (!warned) {
+                ESP_LOGW(kTag, "screen stream: waiting for the network stack (%s) — retrying",
+                         std::strerror(errno));
+                warned = true;
+            }
+            vTaskDelay(pdMS_TO_TICKS(1000));
+        }
     }
     ESP_LOGI(kTag, "screen stream on port %u (/screen.jpg, /screen.mjpeg)", (unsigned)kPort);
 
@@ -325,7 +370,12 @@ void listener_task(void *) {
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
         }
+        // A client that connects and says nothing, or stops reading the
+        // stream, must not hold the single listener forever.
+        set_socket_timeout(cfd, SO_RCVTIMEO, 5);
+        set_socket_timeout(cfd, SO_SNDTIMEO, 10);
 #ifndef ESP_PLATFORM
+        const int one = 1;
         setsockopt(cfd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
         handle_client(cfd);
