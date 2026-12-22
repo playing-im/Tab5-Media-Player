@@ -1,0 +1,10 @@
+# Holds the UI still while the host reads the panel over HTTP:
+#   curl -s http://127.0.0.1:5089/screen/info
+#   curl -s -o screen.jpg http://127.0.0.1:5089/screen.jpg
+#   curl -s -N http://127.0.0.1:5089/screen.mjpeg | ...
+reset
+imu rot0
+wait 500
+settle
+capture screen_stream_home.jpg
+wait 12000

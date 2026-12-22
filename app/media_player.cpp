@@ -9,6 +9,7 @@
 #include "voice/voice_service.hpp"
 #include "audio/audio_output.hpp"
 #include "eco_screen.hpp"
+#include "screen_stream.hpp"
 #include "display_manager.hpp"
 #include "lvgl.hpp"
 #include "esp_log.h"
@@ -164,6 +165,10 @@ void app_entry() {
         return;
     }
     ui_font_init();
+    // The panel's own screen over HTTP (/screen.jpg, /screen.mjpeg): the
+    // host recorder pulls it; needs the display up, not WiFi (a client simply
+    // cannot connect while the radio is off).
+    screen_stream::start();
 #ifdef ESP_PLATFORM
     ESP_LOGI(TAG, "internal heap free after display init: %u",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
