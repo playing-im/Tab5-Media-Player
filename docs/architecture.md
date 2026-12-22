@@ -756,11 +756,18 @@ socket — `bsp_harness_display_read` one row at a time under `lv_lock()`, fed
 to `imgf_jpege` — so it needs `BSP_DISPLAY_CAP_READBACK` (501 with the reason
 otherwise) and the device build's `CONFIG_HARNESS`/`CONFIG_BSP_HARNESS`.
 
-The listener waits for `WIFI_STA_DEF` before binding: the Wi-Fi backend calls
-`esp_netif_init()` when the radio is switched on, not at boot, so a socket
-opened earlier has no lwIP under it and the listener would die before any
-client could ever reach it. Accepted sockets get 5 s receive and 10 s send
-timeouts so a silent client cannot hold the single listener.
+The listener waits for `wifi::manager().status().state` to leave `Off` before
+binding: the Wi-Fi backend calls `esp_netif_init()` inside `Manager::bring_up()`
+when the radio is switched on (not at boot), and probing esp_netif before that
+would post an IPC to a tcpip thread that does not exist yet. Accepted sockets
+get 5 s receive and 10 s send timeouts so a silent client cannot hold the
+single listener. The capture holds the LVGL lock for the whole frame (the same
+lock the harness takes), so the UI pauses for as long as each readback sweep
+takes while a client is streaming.
+
+JPEG output and the encoder's block buffer are allocated in PSRAM
+(`PsramVector`, `alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`): a 720×1280
+frame at q80 is ~70 KB and the internal heap is what the video decoders need.
 
 The host recorder is thinking's `tab5/feed/screen_record.py` (pulls
 `/screen.mjpeg` into ffmpeg; `--still`, `--info`, `--rotate`).

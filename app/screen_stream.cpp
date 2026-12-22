@@ -20,6 +20,7 @@
 #include "lvgl.hpp"
 #include "imgf_encoder.h"
 #include "imgf_jpege.h"
+#include "media/psram_allocator.hpp"
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -27,7 +28,7 @@
 #include "freertos/task.h"
 
 #ifdef ESP_PLATFORM
-#include "esp_netif.h"
+#include "wifi_manager.hpp"
 #endif
 #ifndef ESP_PLATFORM
 #include <signal.h>
@@ -86,14 +87,18 @@ imgf_pixfmt_t to_imgf(bsp_pixel_format_t f) {
     }
 }
 
+// The JPEG buffer is tens of KB per frame (720×1280 at q80 is ~70 KB) and
+// lives in PSRAM — the internal heap is what the video decoders need.
+using JpegBuffer = PsramVector<uint8_t>;
+
 int buffer_sink_write(void *user, const void *data, size_t n) {
-    auto *out = static_cast<std::vector<uint8_t> *>(user);
+    auto *out = static_cast<JpegBuffer *>(user);
     const auto *bytes = static_cast<const uint8_t *>(data);
     out->insert(out->end(), bytes, bytes + n);
     return (int)n;
 }
 
-esp_err_t capture_jpeg(std::vector<uint8_t> &out, int quality) {
+esp_err_t capture_jpeg(JpegBuffer &out, int quality) {
     if (!(bsp_display_get_caps() & BSP_DISPLAY_CAP_READBACK)) return ESP_ERR_NOT_SUPPORTED;
 
     const bsp_size_t size = bsp_display_get_size();
@@ -110,7 +115,10 @@ esp_err_t capture_jpeg(std::vector<uint8_t> &out, int quality) {
     imgf_jpege_opts_t opts = {};
     opts.quality = quality;
     opts.subsample = IMGF_JPEG_SUBSAMPLE_DEFAULT;
-    opts.alloc_caps = MALLOC_CAP_8BIT;
+    // The encoder's block buffer runs to tens of KB — PSRAM here too
+    // (imgf_alloc's own default caps are PSRAM); its small staging buffer
+    // stays internal inside imgf_jpege (imgf_alloc_internal).
+    opts.alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
     imgf_err_t ierr = IMGF_OK;
     imgf_encoder_t *enc = imgf_jpege_create((uint16_t)size.width, (uint16_t)size.height,
                                             to_imgf(fmt), &opts, &ierr);
@@ -204,7 +212,7 @@ void send_error(int fd, int code, const char *reason, const std::string &body) {
 }
 
 void send_single_jpeg(int fd, const Request &req) {
-    std::vector<uint8_t> jpeg;
+    JpegBuffer jpeg;
     const esp_err_t err = capture_jpeg(jpeg, req.quality);
     if (err == ESP_ERR_NOT_SUPPORTED) {
         send_error(fd, 501, "Not Implemented",
@@ -238,7 +246,7 @@ void stream_mjpeg(int fd, const Request &req) {
 
     const TickType_t period = pdMS_TO_TICKS(1000 / req.fps);
     TickType_t last = xTaskGetTickCount();
-    std::vector<uint8_t> jpeg;
+    JpegBuffer jpeg;
     for (;;) {
         if (capture_jpeg(jpeg, req.quality) != ESP_OK) return;
         std::string part = "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " +
@@ -333,12 +341,13 @@ int open_listener() {
 }
 
 #ifdef ESP_PLATFORM
-// The Wi-Fi backend calls esp_netif_init() when the radio is switched on, not
-// at boot (with the radio off the board spends no internal SRAM on it). A
-// socket() before that has no lwIP under it, and the task would die silently —
-// so wait for the station netif the backend creates, then bind.
+// The Wi-Fi backend calls esp_netif_init() inside Manager::bring_up() (when
+// the radio is switched on, not at boot), and bring_up() runs before the
+// manager's state leaves Off. Probing esp_netif before that — e.g.
+// esp_netif_get_handle_from_ifkey() — would post an IPC to a tcpip thread
+// that does not exist yet, so wait on the manager's public state instead.
 bool network_stack_ready() {
-    return esp_netif_get_handle_from_ifkey("WIFI_STA_DEF") != nullptr;
+    return wifi::manager().status().state != wifi::State::Off;
 }
 #endif
 
@@ -394,11 +403,11 @@ void start() {
 #endif
 #ifdef ESP_PLATFORM
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
-        listener_task, "screen_stream", 6144, nullptr, 2, nullptr, tskNO_AFFINITY,
+        listener_task, "screen_stream", 8192, nullptr, 2, nullptr, tskNO_AFFINITY,
         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #else
     const BaseType_t created =
-        xTaskCreate(listener_task, "screen_stream", 6144, nullptr, 2, nullptr);
+        xTaskCreate(listener_task, "screen_stream", 8192, nullptr, 2, nullptr);
 #endif
     if (created != pdPASS) {
         ESP_LOGW(kTag, "screen stream task failed to start");
