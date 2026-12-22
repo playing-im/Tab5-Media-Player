@@ -274,7 +274,7 @@ void LiveStreamScreen::buildUi() {
     // it: the brand line is the watching.im host's, and a reader waiting on a
     // slow link wants to know what the wait is.
     if (loader_.brand) lv_obj_set_hidden(loader_.brand, true);
-    watching_loader_set_caption(loader_, "Starting...");
+    watching_loader_set_caption(loader_, "Streaming...");
     loader_visible_ = true;
 
     message_label_ = lv_label_create(screen);
