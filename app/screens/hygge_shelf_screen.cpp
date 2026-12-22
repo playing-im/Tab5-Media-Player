@@ -30,8 +30,6 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-static constexpr const char *kStationHost = "192.168.31.242";
-static constexpr uint16_t kStationPort = 5090;
 static constexpr uint16_t kVideoPosterWidth = 160;
 static constexpr uint16_t kVideoPosterHeight = 90;
 static constexpr uint16_t kStoryPosterWidth = 220;
@@ -56,8 +54,8 @@ static constexpr int kHealthTimeoutS = 2;
 static constexpr uint32_t kSky = 0x38BDF8;
 
 static std::string station_unavailable_message() {
-    return "Station unavailable at " + std::string(kStationHost) + ":" +
-           std::to_string(kStationPort);
+    return "Station unavailable at " + std::string(station::host()) + ":" +
+           std::to_string(station::port());
 }
 
 static const lv_font_t *body_font() {
@@ -589,17 +587,13 @@ bool HyggeShelfScreen::http_call(const char *method, const char *path, const cha
     timeval timeout = { timeout_s > 0 ? timeout_s : 4, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-    sockaddr_in address = {};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(kStationPort);
-    inet_pton(AF_INET, kStationHost, &address.sin_addr);
-    if (connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0) {
+    if (!station::connect_with_timeout(fd, station::host(), station::port(), timeout_s)) {
         close(fd);
         return false;
     }
     const std::string payload = body ? body : "";
     std::string request = std::string(method) + " " + path + " HTTP/1.0\r\nHost: " +
-                          kStationHost + "\r\nConnection: close\r\n";
+                          station::host() + "\r\nConnection: close\r\n";
     if (body) {
         request += "Content-Type: application/json\r\nContent-Length: " +
                    std::to_string(payload.size()) + "\r\n";
@@ -902,6 +896,7 @@ void HyggeShelfScreen::finish_health_check(bool healthy) {
     health_checking_ = false;
     if (!health_timer_) return;
     if (healthy) {
+        health_failures_ = 0;
         schedule_quote_prefetch();
         bool changed = false;
         if (!health_error_.empty()) {
@@ -916,6 +911,10 @@ void HyggeShelfScreen::finish_health_check(bool healthy) {
         if (changed || error_bubble_shown_) rebuild_toolbar();
         return;
     }
+    // One missed probe is not proof the station is down: the host can be busy
+    // with a video resolve or the Wi-Fi can hiccup for a moment. Two
+    // consecutive failures are, and only then does the shelf say so.
+    if (++health_failures_ < 2) return;
     const std::string message = station_unavailable_message();
     const bool changed = shown_error_ != message || !error_bubble_shown_;
     health_error_ = message;

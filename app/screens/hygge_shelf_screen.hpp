@@ -169,6 +169,7 @@ private:
     uint32_t voice_miss_until_ms_ = 0;
     unsigned voice_miss_count_ = 0;
     bool error_bubble_shown_ = false;
+    int health_failures_ = 0;
     bool health_checking_ = false;
     uint32_t health_check_started_ms_ = 0;
     bool quote_prefetching_ = false;

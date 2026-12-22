@@ -97,6 +97,41 @@ def sample_quiet(
     return {key: max(s[key] for s in samples) for key in samples[0]}
 
 
+def wait_settled(
+    harness: Harness,
+    min_wait: float = 3.0,
+    timeout: float = 30.0,
+    interval: float = 1.0,
+    int_tolerance: int = 256,
+    psram_tolerance: int = 32768,
+    stable_rounds: int = 3,
+) -> dict[str, int]:
+    """Wait until a screen has finished (re)loading its content.
+
+    A member switch reloads the manifest and every poster; sampling in the
+    middle of that reads a half-loaded shelf and looks like a leak. Keep
+    sampling until several consecutive readings agree.
+    """
+    deadline = time.monotonic() + timeout
+    started = time.monotonic()
+    previous = sample_quiet(harness, count=2, interval=0.2)
+    rounds = 1
+    while time.monotonic() < deadline:
+        time.sleep(interval)
+        current = sample_quiet(harness, count=2, interval=0.2)
+        if (
+            abs(current["int_free"] - previous["int_free"]) <= int_tolerance
+            and abs(current["psram_free"] - previous["psram_free"]) <= psram_tolerance
+        ):
+            rounds += 1
+        else:
+            rounds = 1
+        previous = current
+        if rounds >= stable_rounds and (time.monotonic() - started) >= min_wait:
+            return current
+    return previous
+
+
 def wait_stable(
     harness: Harness,
     timeout: float = 20.0,
@@ -245,12 +280,71 @@ def scenario_planner(harness: Harness, args: argparse.Namespace) -> list[str]:
     return check_series("planner", rows, args)
 
 
+def scenario_tabs(harness: Harness, args: argparse.Namespace) -> list[str]:
+    print("\n== shelf tab switches (list rebuild churn) ==", flush=True)
+
+    def tab_cycle() -> None:
+        for action in ("local", "reading", "video"):
+            voice_action(harness, action)
+            time.sleep(1.6)
+
+    for _ in range(args.warmup):
+        tab_cycle()
+    time.sleep(1.0)
+    print_row("baseline", sample_quiet(harness))
+    rows: list[dict[str, int]] = []
+    for cycle in range(args.cycles):
+        tab_cycle()
+        time.sleep(0.8)
+        mem = sample_quiet(harness)
+        rows.append(mem)
+        print_row(f"cycle-{cycle + 1}", mem)
+    return check_series("tabs", rows, args)
+
+
+def scenario_member(harness: Harness, args: argparse.Namespace) -> list[str]:
+    print("\n== member switch (manifest + poster reload) ==", flush=True)
+    # The avatar chooser shows Benben and Hygge as two cards; these are their
+    # centres on the 720x1280 panel.
+    hygge_card = (380, 430)
+    benben_card = (380, 850)
+
+    def switch_to(card: tuple[int, int]) -> None:
+        voice_action(harness, "avatar")
+        time.sleep(1.2)
+        harness.tap(card[0], card[1])
+        # The manifest and every poster are reloaded; wait for that to settle
+        # before anything is measured.
+        wait_settled(harness)
+
+    def member_cycle() -> None:
+        switch_to(hygge_card)
+        switch_to(benben_card)
+
+    for _ in range(args.warmup):
+        member_cycle()
+    switch_to(hygge_card)  # leave the device on Hygge
+    print_row("baseline", sample_quiet(harness))
+    rows: list[dict[str, int]] = []
+    for cycle in range(args.cycles):
+        member_cycle()
+        switch_to(hygge_card)
+        mem = sample_quiet(harness)
+        rows.append(mem)
+        print_row(f"cycle-{cycle + 1}", mem)
+    return check_series("member", rows, args)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", help="serial port of the board (e.g. /dev/cu.usbmodem1301)")
     parser.add_argument("--baud", type=int, default=115200)
     parser.add_argument("--reset", action="store_true", help="reboot the board first")
-    parser.add_argument("--scenario", choices=["idle", "screens", "planner", "all"], default="all")
+    parser.add_argument(
+        "--scenario",
+        choices=["idle", "screens", "planner", "tabs", "member", "all"],
+        default="all",
+    )
     parser.add_argument("--cycles", type=int, default=4)
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--idle-seconds", type=float, default=12.0)
@@ -289,6 +383,10 @@ def main() -> int:
             failures += scenario_screens(harness, args)
         if args.scenario in ("planner", "all"):
             failures += scenario_planner(harness, args)
+        if args.scenario in ("tabs", "all"):
+            failures += scenario_tabs(harness, args)
+        if args.scenario in ("member", "all"):
+            failures += scenario_member(harness, args)
     finally:
         harness.quit()
         link.close()

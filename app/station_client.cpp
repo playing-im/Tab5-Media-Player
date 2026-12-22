@@ -2,12 +2,15 @@
 #include "station_client.hpp"
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 
@@ -44,18 +47,52 @@ uint16_t station_port() {
 }
 }  // namespace
 
+const char *host() { return station_host(); }
+uint16_t port() { return station_port(); }
+
+bool connect_with_timeout(int fd, const char *host, uint16_t port, int timeout_s) {
+    sockaddr_in address = {};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    if (inet_pton(AF_INET, host, &address.sin_addr) != 1) return false;
+
+    const int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) return false;
+    const int rc = connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address));
+    if (rc != 0) {
+        if (errno != EINPROGRESS) {
+            fcntl(fd, F_SETFL, flags);
+            return false;
+        }
+        fd_set writable;
+        FD_ZERO(&writable);
+        FD_SET(fd, &writable);
+        timeval deadline = { timeout_s > 0 ? timeout_s : 1, 0 };
+        const int ready = select(fd + 1, nullptr, &writable, nullptr, &deadline);
+        if (ready <= 0) {
+            fcntl(fd, F_SETFL, flags);
+            return false;
+        }
+        int error = 0;
+        socklen_t length = sizeof(error);
+        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) < 0 || error != 0) {
+            fcntl(fd, F_SETFL, flags);
+            return false;
+        }
+    }
+    fcntl(fd, F_SETFL, flags);
+    return true;
+}
+
 bool http_call(const char *method, const char *path, const char *body,
                std::string *response) {
     const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (fd < 0) return false;
-    timeval timeout = { 8, 0 };
+    const int timeout_s = 8;
+    timeval timeout = { timeout_s, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-    sockaddr_in address = {};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(station_port());
-    inet_pton(AF_INET, station_host(), &address.sin_addr);
-    if (connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0) {
+    if (!connect_with_timeout(fd, station_host(), station_port(), timeout_s)) {
         close(fd);
         return false;
     }
@@ -101,11 +138,7 @@ bool http_get_binary(const char *path, uint8_t *dest, size_t capacity,
     timeval timeout = { 10, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-    sockaddr_in address = {};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(station_port());
-    inet_pton(AF_INET, station_host(), &address.sin_addr);
-    if (connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0) {
+    if (!connect_with_timeout(fd, station_host(), station_port(), 10)) {
         close(fd);
         return false;
     }
@@ -162,11 +195,7 @@ bool http_stream_binary(const char *path,
     timeval tv = { timeout, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-    sockaddr_in address = {};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(station_port());
-    inet_pton(AF_INET, station_host(), &address.sin_addr);
-    if (connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0) {
+    if (!connect_with_timeout(fd, station_host(), station_port(), timeout)) {
         close(fd);
         return false;
     }

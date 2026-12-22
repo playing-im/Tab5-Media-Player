@@ -54,6 +54,27 @@ never call `vTaskDelete()` directly. `new`-allocated task contexts still need
 FreeRTOS documentation states: memory allocated by task code is not freed
 automatically and must be released before deletion.
 
+## The other way into "Station unavailable"
+
+The same message also appears when the station really is unreachable - and
+that state used to be able to exhaust the heap on its own:
+
+- The health probe connected with a blocking `connect()`. To an unreachable
+  host that retries for tens of seconds, so the probe's worker task (12 KB
+  SPIRAM stack, plus the socket's buffers) stayed pinned that whole time.
+- The poll re-armed a new probe after 8 s even while the old one was still
+  blocked (`kHealthStaleMs`), so an unreachable station accumulated blocked
+  probes - each holding a stack and a socket - until the memory ran out.
+  The bubble then appeared, and the heap exhaustion it caused made the next
+  probe fail as well.
+
+Both halves are fixed: the probe connects with a deadline
+(`station::connect_with_timeout()` - non-blocking connect plus `select()`),
+so it always finishes inside its timeout, and the shelf now treats a single
+missed probe as a hiccup: the bubble appears after two consecutive failures
+and disappears on the next healthy answer. The bubble text carries the
+address it tried, so a host whose LAN IP changed is visible at a glance.
+
 ## Test strategy
 
 The layers below catch different failure modes; use all four.

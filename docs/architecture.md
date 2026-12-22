@@ -142,9 +142,15 @@ completes to 100% before the shelf appears; it is destroyed when the shelf is
 ready so harness idle detection stays animation-free.
 
 A health timer polls `GET /health` in a short worker task every 2 s while the
-shelf is active. An unreachable station (`/health` must answer HTTP 200 with
-`ok: true` within 2 s) sets a persistent amber bubble immediately left of the
-avatar reading `Station unavailable at 192.168.31.242:5090`; on startup the
+shelf is active. The probe connects with a 2 s deadline (a blocking `connect()`
+to an unreachable host would retry for tens of seconds and pin the probe's
+task, and the shelf would then pile up blocked probes), and only **two
+consecutive** failures count as the station being down - one missed probe can
+be a busy host or a Wi-Fi hiccup. An unreachable station (`/health` must
+answer HTTP 200 with `ok: true` within 2 s, twice in a row) sets a persistent
+amber bubble immediately left of the avatar reading `Station unavailable at
+192.168.31.242:5090` (the address it tried, so a changed host IP is visible);
+on startup the
 loader is hidden instead of spinning forever, and the shelf content stays
 visible if it was already loaded. The bubble has no 7 s auto-hide while the
 station is down, and the next healthy probe clears it (calling `start_loading`

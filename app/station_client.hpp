@@ -9,8 +9,19 @@ namespace station {
 inline constexpr const char *kHost = "192.168.31.242";
 inline constexpr uint16_t kPort = 5090;
 
+// The station's address as this build resolves it: the fixed LAN pair on the
+// device, or TAB5_STATION_HOST / TAB5_STATION_PORT on the simulator.
+const char *host();
+uint16_t port();
+
 bool http_call(const char *method, const char *path, const char *body,
                std::string *response);
+
+// Connect with a deadline. A blocking connect() to an unreachable host
+// retries for the TCP timeout (tens of seconds), which pins the calling
+// task - and its stack - for that long; a polling caller would then pile up
+// blocked probes. Returns false when the deadline passes.
+bool connect_with_timeout(int fd, const char *host, uint16_t port, int timeout_s);
 
 // GET a binary body directly into a caller-owned buffer (e.g. PSRAM), avoiding
 // a large temporary allocation on the internal heap.
