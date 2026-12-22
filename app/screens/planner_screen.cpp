@@ -357,7 +357,8 @@ void PlannerScreen::build() {
         if (std::abs(dx) < 100 || std::abs(dx) <= std::abs(dy)) return;
         swiped_ = true;
         close_detail();
-        change_week(dx > 0 ? -1 : 1);
+        // Swipe right -> next week, swipe left -> previous week.
+        change_week(dx > 0 ? 1 : -1);
     });
     lv_obj_add_event_fn(gesture_, LV_EVENT_CLICKED, [this](lv_event_t *event) {
         if (swiped_) return;
