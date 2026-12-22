@@ -6,6 +6,10 @@
 #include "media_player.hpp"
 #include "camera/camera_service.hpp"
 #include "voice/voice_actions.hpp"
+
+// Diagnostic harness commands (see docs/memory.md).
+extern "C" void mem_register_harness();
+extern "C" void heap_trace_register_harness();
 #include "voice/voice_service.hpp"
 #include "audio/audio_output.hpp"
 #include "eco_screen.hpp"
@@ -196,6 +200,8 @@ void app_entry() {
     media_cache_register_harness();
     camera_service_start();
     voice_actions_register_harness();
+    mem_register_harness();
+    heap_trace_register_harness();
     aac_bench_register();
     flac_bench_register();
     h264_bench_register();

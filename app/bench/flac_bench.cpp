@@ -77,60 +77,65 @@ static std::vector<Frame> split_frames(audf_decoder_t *dec, const uint8_t *data,
 }
 
 static void bench_task(void *arg) {
-    auto *args = static_cast<BenchArgs *>(arg);
-    auto *clip = static_cast<uint8_t *>(heap_caps_malloc(args->clip_bytes, MALLOC_CAP_SPIRAM));
-    std::size_t first = 0;
-    const uint8_t *streaminfo = clip ? find_streaminfo(args->clip, args->clip_bytes, &first) : nullptr;
-    audf_decoder_t *dec = nullptr;
-    void *pcm = nullptr;
-    if (streaminfo) {
-        memcpy(clip, args->clip, args->clip_bytes);
-        audf_flac_config_t config = {};
-        config.streaminfo = clip + (streaminfo - args->clip);
-        config.streaminfo_len = AUDF_FLAC_STREAMINFO_BYTES;
-        config.alloc_caps = args->caps;
-        if (audf_flac_decoder_create(&config, &dec) == ESP_OK) {
-            pcm = heap_caps_malloc(audf_decoder_max_frames(dec) * audf_decoder_channels(dec) * 4,
-                                   MALLOC_CAP_SPIRAM);
-        }
-    }
-    if (dec && pcm) {
-        const std::vector<Frame> frames = split_frames(dec, clip, args->clip_bytes, first, pcm);
-        const uint32_t rate = audf_flac_decoder_rate(dec);
-        const double cpu_hz = (double)CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 1e6;
-        for (int loop = 0; loop < args->loops; loop++) {
-            uint64_t cycles = 0, worst = 0, samples = 0;
-            int errors = 0;
-            for (const Frame &f : frames) {
-                std::size_t n = 0;
-                const uint32_t t0 = esp_cpu_get_cycle_count();
-                const esp_err_t e = audf_decoder_decode(dec, clip + f.offset, f.len, pcm, &n);
-                const uint32_t dt = esp_cpu_get_cycle_count() - t0;
-                cycles += dt;
-                if (dt > worst) worst = dt;
-                if (e != ESP_OK) {
-                    errors++;
-                    continue;
-                }
-                samples += n;
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *args = static_cast<BenchArgs *>(arg);
+        auto *clip = static_cast<uint8_t *>(heap_caps_malloc(args->clip_bytes, MALLOC_CAP_SPIRAM));
+        std::size_t first = 0;
+        const uint8_t *streaminfo = clip ? find_streaminfo(args->clip, args->clip_bytes, &first) : nullptr;
+        audf_decoder_t *dec = nullptr;
+        void *pcm = nullptr;
+        if (streaminfo) {
+            memcpy(clip, args->clip, args->clip_bytes);
+            audf_flac_config_t config = {};
+            config.streaminfo = clip + (streaminfo - args->clip);
+            config.streaminfo_len = AUDF_FLAC_STREAMINFO_BYTES;
+            config.alloc_caps = args->caps;
+            if (audf_flac_decoder_create(&config, &dec) == ESP_OK) {
+                pcm = heap_caps_malloc(audf_decoder_max_frames(dec) * audf_decoder_channels(dec) * 4,
+                                       MALLOC_CAP_SPIRAM);
             }
-            const double secs = (double)samples / rate;
-            ESP_LOGI(TAG, "loop %d: %u frames, %d errors, %u Hz x%u, %.0f cycles/frame (worst %" PRIu64
-                     "), %.2f%% of a core",
-                     loop, (unsigned)frames.size(), errors, (unsigned)rate,
-                     (unsigned)audf_decoder_channels(dec),
-                     frames.empty() ? 0.0 : (double)cycles / frames.size(), worst,
-                     secs > 0 ? 100.0 * cycles / cpu_hz / secs : 0.0);
         }
-    } else {
-        ESP_LOGE(TAG, "cannot set up the clip");
-    }
-    audf_decoder_destroy(dec);
-    heap_caps_free(pcm);
-    heap_caps_free(clip);
-    ESP_LOGI(TAG, "bench done");
-    delete args;
-    s_busy.store(false);
+        if (dec && pcm) {
+            const std::vector<Frame> frames = split_frames(dec, clip, args->clip_bytes, first, pcm);
+            const uint32_t rate = audf_flac_decoder_rate(dec);
+            const double cpu_hz = (double)CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 1e6;
+            for (int loop = 0; loop < args->loops; loop++) {
+                uint64_t cycles = 0, worst = 0, samples = 0;
+                int errors = 0;
+                for (const Frame &f : frames) {
+                    std::size_t n = 0;
+                    const uint32_t t0 = esp_cpu_get_cycle_count();
+                    const esp_err_t e = audf_decoder_decode(dec, clip + f.offset, f.len, pcm, &n);
+                    const uint32_t dt = esp_cpu_get_cycle_count() - t0;
+                    cycles += dt;
+                    if (dt > worst) worst = dt;
+                    if (e != ESP_OK) {
+                        errors++;
+                        continue;
+                    }
+                    samples += n;
+                }
+                const double secs = (double)samples / rate;
+                ESP_LOGI(TAG, "loop %d: %u frames, %d errors, %u Hz x%u, %.0f cycles/frame (worst %" PRIu64
+                         "), %.2f%% of a core",
+                         loop, (unsigned)frames.size(), errors, (unsigned)rate,
+                         (unsigned)audf_decoder_channels(dec),
+                         frames.empty() ? 0.0 : (double)cycles / frames.size(), worst,
+                         secs > 0 ? 100.0 * cycles / cpu_hz / secs : 0.0);
+            }
+        } else {
+            ESP_LOGE(TAG, "cannot set up the clip");
+        }
+        audf_decoder_destroy(dec);
+        heap_caps_free(pcm);
+        heap_caps_free(clip);
+        ESP_LOGI(TAG, "bench done");
+        delete args;
+        s_busy.store(false);
+    };
+    run(arg);
     vTaskDeleteWithCaps(nullptr);
 }
 

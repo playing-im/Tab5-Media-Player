@@ -913,100 +913,105 @@ void MusicScreen::stop_audio() {
 }
 
 void MusicScreen::audio_task(void *arg) {
-    auto *context = static_cast<AudioTaskContext *>(arg);
-    const std::weak_ptr<MusicScreen> weak = context->weak;
-    const uint32_t gen = context->generation;
-    const double offset = context->offset;
-    const int volume = context->volume;
-    delete context;
-    auto still_running = [weak, gen]() {
-        auto self = weak.lock();
-        return self && self->audio_generation_.load() == gen &&
-               !self->audio_stop_.load();
-    };
-    bool opened = false;
-    bool failed = false;
-    uint8_t *prebuffer = alloc_cover(kAudioPrebufferBytes);
-    size_t prebuffer_len = 0;
-    const size_t prebuffer_target = prebuffer ? kAudioPrebufferBytes : 0;
-    uint8_t pending[4] = {};
-    std::size_t pending_len = 0;
-    auto open_output = [&]() -> bool {
-        if (opened) return true;
-        if (audio_output_open(48000, 16, 2, AudioContent::Music) != ESP_OK) return false;
-        opened = true;
-        audio_output_apply_volume(volume);
-        return true;
-    };
-    auto emit = [&](const uint8_t *data, std::size_t len) -> bool {
-        std::size_t i = 0;
-        if (pending_len > 0) {
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *context = static_cast<AudioTaskContext *>(arg);
+        const std::weak_ptr<MusicScreen> weak = context->weak;
+        const uint32_t gen = context->generation;
+        const double offset = context->offset;
+        const int volume = context->volume;
+        delete context;
+        auto still_running = [weak, gen]() {
+            auto self = weak.lock();
+            return self && self->audio_generation_.load() == gen &&
+                   !self->audio_stop_.load();
+        };
+        bool opened = false;
+        bool failed = false;
+        uint8_t *prebuffer = alloc_cover(kAudioPrebufferBytes);
+        size_t prebuffer_len = 0;
+        const size_t prebuffer_target = prebuffer ? kAudioPrebufferBytes : 0;
+        uint8_t pending[4] = {};
+        std::size_t pending_len = 0;
+        auto open_output = [&]() -> bool {
+            if (opened) return true;
+            if (audio_output_open(48000, 16, 2, AudioContent::Music) != ESP_OK) return false;
+            opened = true;
+            audio_output_apply_volume(volume);
+            return true;
+        };
+        auto emit = [&](const uint8_t *data, std::size_t len) -> bool {
+            std::size_t i = 0;
+            if (pending_len > 0) {
+                while (i < len && pending_len < 4) pending[pending_len++] = data[i++];
+                if (pending_len == 4) {
+                    if (audio_output_write(pending, 4) != ESP_OK) return false;
+                    pending_len = 0;
+                }
+            }
+            const std::size_t aligned = ((len - i) / 4) * 4;
+            if (aligned > 0) {
+                if (audio_output_write(const_cast<uint8_t *>(data + i), aligned) != ESP_OK) {
+                    return false;
+                }
+                i += aligned;
+            }
             while (i < len && pending_len < 4) pending[pending_len++] = data[i++];
-            if (pending_len == 4) {
-                if (audio_output_write(pending, 4) != ESP_OK) return false;
-                pending_len = 0;
-            }
-        }
-        const std::size_t aligned = ((len - i) / 4) * 4;
-        if (aligned > 0) {
-            if (audio_output_write(const_cast<uint8_t *>(data + i), aligned) != ESP_OK) {
-                return false;
-            }
-            i += aligned;
-        }
-        while (i < len && pending_len < 4) pending[pending_len++] = data[i++];
-        return true;
-    };
-    if (still_running()) {
-        char path[96];
-        std::snprintf(path, sizeof(path), "/music/audio?offset=%.2f", offset);
-        station::http_stream_binary(
-            path,
-            [&](uint8_t *data, std::size_t len) -> bool {
-                if (!still_running()) return false;
-                if (!opened) {
-                    if (prebuffer_target > 0) {
-                        const size_t need = prebuffer_target - prebuffer_len;
-                        const size_t take = std::min(need, len);
-                        std::memcpy(prebuffer + prebuffer_len, data, take);
-                        prebuffer_len += take;
-                        if (prebuffer_len < prebuffer_target) return true;
+            return true;
+        };
+        if (still_running()) {
+            char path[96];
+            std::snprintf(path, sizeof(path), "/music/audio?offset=%.2f", offset);
+            station::http_stream_binary(
+                path,
+                [&](uint8_t *data, std::size_t len) -> bool {
+                    if (!still_running()) return false;
+                    if (!opened) {
+                        if (prebuffer_target > 0) {
+                            const size_t need = prebuffer_target - prebuffer_len;
+                            const size_t take = std::min(need, len);
+                            std::memcpy(prebuffer + prebuffer_len, data, take);
+                            prebuffer_len += take;
+                            if (prebuffer_len < prebuffer_target) return true;
+                            if (!open_output()) {
+                                failed = true;
+                                return false;
+                            }
+                            const bool ok = emit(prebuffer, prebuffer_len);
+                            prebuffer_len = 0;
+                            if (!ok) {
+                                failed = true;
+                                return false;
+                            }
+                            return take < len ? emit(data + take, len - take) : true;
+                        }
                         if (!open_output()) {
                             failed = true;
                             return false;
                         }
-                        const bool ok = emit(prebuffer, prebuffer_len);
-                        prebuffer_len = 0;
-                        if (!ok) {
-                            failed = true;
-                            return false;
-                        }
-                        return take < len ? emit(data + take, len - take) : true;
                     }
-                    if (!open_output()) {
-                        failed = true;
-                        return false;
-                    }
-                }
-                return emit(data, len);
-            },
-            30);
-        if (!opened && !failed && prebuffer_len > 0 && still_running()) {
-            if (open_output()) emit(prebuffer, prebuffer_len);
-        }
-    }
-    if (opened) audio_output_close();
-    free_cover(prebuffer);
-    if (auto self = weak.lock()) {
-        self->audio_active_.store(false);
-        lv_lock();
-        lv_async_call([weak] {
-            if (auto self = weak.lock(); self && self->state_timer_) {
-                self->schedule_state();
+                    return emit(data, len);
+                },
+                30);
+            if (!opened && !failed && prebuffer_len > 0 && still_running()) {
+                if (open_output()) emit(prebuffer, prebuffer_len);
             }
-        });
-        lv_unlock();
-    }
+        }
+        if (opened) audio_output_close();
+        free_cover(prebuffer);
+        if (auto self = weak.lock()) {
+            self->audio_active_.store(false);
+            lv_lock();
+            lv_async_call([weak] {
+                if (auto self = weak.lock(); self && self->state_timer_) {
+                    self->schedule_state();
+                }
+            });
+            lv_unlock();
+        }
+    };
+    run(arg);
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else

@@ -143,20 +143,25 @@ static void run_audf(BenchArgs *args, const uint8_t *buf, const std::vector<Pack
 }
 
 static void bench_task(void *arg) {
-    auto *args = static_cast<BenchArgs *>(arg);
-    auto *buf = static_cast<uint8_t *>(heap_caps_malloc(args->clip_bytes, MALLOC_CAP_SPIRAM));
-    if (buf) {
-        const std::vector<Packet> packets = split_packets(args->clip, args->clip_bytes, buf);
-        if (packets.size() > 2 && packets[0].len >= AUDF_OPUS_HEAD_BYTES) {
-            run_audf(args, buf, packets);
-        } else {
-            ESP_LOGE(TAG, "cannot set up the clip");
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *args = static_cast<BenchArgs *>(arg);
+        auto *buf = static_cast<uint8_t *>(heap_caps_malloc(args->clip_bytes, MALLOC_CAP_SPIRAM));
+        if (buf) {
+            const std::vector<Packet> packets = split_packets(args->clip, args->clip_bytes, buf);
+            if (packets.size() > 2 && packets[0].len >= AUDF_OPUS_HEAD_BYTES) {
+                run_audf(args, buf, packets);
+            } else {
+                ESP_LOGE(TAG, "cannot set up the clip");
+            }
         }
-    }
-    heap_caps_free(buf);
-    ESP_LOGI(TAG, "bench done");
-    delete args;
-    s_busy.store(false);
+        heap_caps_free(buf);
+        ESP_LOGI(TAG, "bench done");
+        delete args;
+        s_busy.store(false);
+    };
+    run(arg);
     vTaskDeleteWithCaps(nullptr);
 }
 

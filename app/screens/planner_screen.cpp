@@ -559,60 +559,65 @@ void PlannerScreen::start_fetch() {
 }
 
 void PlannerScreen::fetch_task(void *arg) {
-    auto *context = static_cast<FetchContext *>(arg);
-    auto weak = context->weak;
-    const uint32_t gen = context->generation;
-    const std::string week = context->week;
-    const std::string member = context->member;
-    delete context;
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *context = static_cast<FetchContext *>(arg);
+        auto weak = context->weak;
+        const uint32_t gen = context->generation;
+        const std::string week = context->week;
+        const std::string member = context->member;
+        delete context;
 
-    auto snapshot = std::make_shared<Snapshot>();
-    std::string path = "/planning?member=" + member;
-    if (!week.empty()) path += "&week=" + week;
-    std::string body;
-    if (station::http_call("GET", path.c_str(), nullptr, &body)) {
-        snapshot->ok = json_bool(body, "ok");
-        snapshot->error = json_string(body, "error");
-        snapshot->week = json_string(body, "week");
-        snapshot->monday = json_string(body, "monday");
-        snapshot->today = json_string(body, "today");
-        snapshot->number = json_int(body, "number", 0);
-        snapshot->year = json_int(body, "year", 0);
-        snapshot->today_d = json_int(body, "today_d", -1);
-        snapshot->hour = json_int(body, "hour", -1);
-        snapshot->dates = json_string_array(body, "dates");
-        for (const std::string &row : json_objects(body, "cells")) {
-            Cell cell;
-            cell.d = json_int(row, "d", 0);
-            cell.h = json_int(row, "h", 0);
-            cell.g = json_int(row, "g", 0);
-            cell.s = json_int(row, "s", cell.h);
-            cell.e = json_int(row, "e", cell.h + 1);
-            cell.type = json_string(row, "t");
-            cell.title = json_string(row, "ti");
-            cell.slug = json_string(row, "p");
-            cell.url = json_string(row, "u");
-            cell.status = json_string(row, "st");
-            snapshot->cells.push_back(std::move(cell));
+        auto snapshot = std::make_shared<Snapshot>();
+        std::string path = "/planning?member=" + member;
+        if (!week.empty()) path += "&week=" + week;
+        std::string body;
+        if (station::http_call("GET", path.c_str(), nullptr, &body)) {
+            snapshot->ok = json_bool(body, "ok");
+            snapshot->error = json_string(body, "error");
+            snapshot->week = json_string(body, "week");
+            snapshot->monday = json_string(body, "monday");
+            snapshot->today = json_string(body, "today");
+            snapshot->number = json_int(body, "number", 0);
+            snapshot->year = json_int(body, "year", 0);
+            snapshot->today_d = json_int(body, "today_d", -1);
+            snapshot->hour = json_int(body, "hour", -1);
+            snapshot->dates = json_string_array(body, "dates");
+            for (const std::string &row : json_objects(body, "cells")) {
+                Cell cell;
+                cell.d = json_int(row, "d", 0);
+                cell.h = json_int(row, "h", 0);
+                cell.g = json_int(row, "g", 0);
+                cell.s = json_int(row, "s", cell.h);
+                cell.e = json_int(row, "e", cell.h + 1);
+                cell.type = json_string(row, "t");
+                cell.title = json_string(row, "ti");
+                cell.slug = json_string(row, "p");
+                cell.url = json_string(row, "u");
+                cell.status = json_string(row, "st");
+                snapshot->cells.push_back(std::move(cell));
+            }
+        } else {
+            snapshot->error = "Station unavailable";
         }
-    } else {
-        snapshot->error = "Station unavailable";
-    }
-    if (snapshot->ok) {
-        ESP_LOGI(kTAG, "feed %s: week=%s cells=%u today_d=%d", path.c_str(),
-                 snapshot->week.c_str(), (unsigned)snapshot->cells.size(), snapshot->today_d);
-    } else {
-        ESP_LOGW(kTAG, "feed %s failed: %s", path.c_str(),
-                 snapshot->error.empty() ? "station unreachable" : snapshot->error.c_str());
-    }
-    lv_lock();
-    lv_async_call([weak, snapshot, gen] {
-        if (auto self = weak.lock(); self && self->generation_.load() == gen) {
-            self->loading_.store(false);
-            self->apply_snapshot(snapshot);
+        if (snapshot->ok) {
+            ESP_LOGI(kTAG, "feed %s: week=%s cells=%u today_d=%d", path.c_str(),
+                     snapshot->week.c_str(), (unsigned)snapshot->cells.size(), snapshot->today_d);
+        } else {
+            ESP_LOGW(kTAG, "feed %s failed: %s", path.c_str(),
+                     snapshot->error.empty() ? "station unreachable" : snapshot->error.c_str());
         }
-    });
-    lv_unlock();
+        lv_lock();
+        lv_async_call([weak, snapshot, gen] {
+            if (auto self = weak.lock(); self && self->generation_.load() == gen) {
+                self->loading_.store(false);
+                self->apply_snapshot(snapshot);
+            }
+        });
+        lv_unlock();
+    };
+    run(arg);
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else

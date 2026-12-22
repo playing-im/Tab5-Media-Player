@@ -138,24 +138,29 @@ static void run_audf(const BenchArgs *args, const std::vector<Frame> &frames, ui
 }
 
 static void bench_task(void *arg) {
-    auto *args = static_cast<BenchArgs *>(arg);
-    auto *pcm = static_cast<uint8_t *>(heap_caps_aligned_alloc(16, kPcmBytes, MALLOC_CAP_SIMD));
-    auto *clip = static_cast<uint8_t *>(heap_caps_malloc(args->clip_bytes, MALLOC_CAP_SPIRAM));
-    if (pcm && clip) {
-        memcpy(clip, args->clip, args->clip_bytes);
-        args->clip = clip;
-        const std::vector<Frame> frames = split_adts(clip, args->clip_bytes);
-        ESP_LOGI(TAG, "%u frames, internal free %u", (unsigned)frames.size(),
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
-        run_audf(args, frames, pcm);
-    } else {
-        ESP_LOGE(TAG, "no memory");
-    }
-    heap_caps_free(clip);
-    heap_caps_free(pcm);
-    ESP_LOGI(TAG, "bench done");
-    delete args;
-    s_busy.store(false);
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *args = static_cast<BenchArgs *>(arg);
+        auto *pcm = static_cast<uint8_t *>(heap_caps_aligned_alloc(16, kPcmBytes, MALLOC_CAP_SIMD));
+        auto *clip = static_cast<uint8_t *>(heap_caps_malloc(args->clip_bytes, MALLOC_CAP_SPIRAM));
+        if (pcm && clip) {
+            memcpy(clip, args->clip, args->clip_bytes);
+            args->clip = clip;
+            const std::vector<Frame> frames = split_adts(clip, args->clip_bytes);
+            ESP_LOGI(TAG, "%u frames, internal free %u", (unsigned)frames.size(),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+            run_audf(args, frames, pcm);
+        } else {
+            ESP_LOGE(TAG, "no memory");
+        }
+        heap_caps_free(clip);
+        heap_caps_free(pcm);
+        ESP_LOGI(TAG, "bench done");
+        delete args;
+        s_busy.store(false);
+    };
+    run(arg);
     vTaskDeleteWithCaps(nullptr);
 }
 

@@ -366,34 +366,39 @@ void BenbenClockScreen::start_fetch() {
 }
 
 void BenbenClockScreen::fetch_task(void *arg) {
-    auto *context = static_cast<FetchContext *>(arg);
-    auto weak = context->weak;
-    const uint32_t gen = context->generation;
-    delete context;
-    std::string body;
-    auto snapshot = std::make_shared<Snapshot>();
-    if (station::http_call("GET", "/clock", nullptr, &body)) {
-        snapshot->epoch = json_i64(body, "epoch");
-        for (const std::string &row : json_objects(body, "providers")) {
-            const std::string provider = json_string(row, "provider");
-            int idx = -1;
-            if (provider == "zhipu") idx = 0;
-            else if (provider == "kimi") idx = 1;
-            else if (provider == "minimax") idx = 2;
-            if (idx < 0) continue;
-            snapshot->percent[idx] = json_int(row, "percent", 0);
-            snapshot->has[idx] = json_bool(row, "has");
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *context = static_cast<FetchContext *>(arg);
+        auto weak = context->weak;
+        const uint32_t gen = context->generation;
+        delete context;
+        std::string body;
+        auto snapshot = std::make_shared<Snapshot>();
+        if (station::http_call("GET", "/clock", nullptr, &body)) {
+            snapshot->epoch = json_i64(body, "epoch");
+            for (const std::string &row : json_objects(body, "providers")) {
+                const std::string provider = json_string(row, "provider");
+                int idx = -1;
+                if (provider == "zhipu") idx = 0;
+                else if (provider == "kimi") idx = 1;
+                else if (provider == "minimax") idx = 2;
+                if (idx < 0) continue;
+                snapshot->percent[idx] = json_int(row, "percent", 0);
+                snapshot->has[idx] = json_bool(row, "has");
+            }
+            snapshot->ok = snapshot->has[0] || snapshot->has[1] || snapshot->has[2];
         }
-        snapshot->ok = snapshot->has[0] || snapshot->has[1] || snapshot->has[2];
-    }
-    lv_lock();
-    lv_async_call([weak, snapshot, gen] {
-        if (auto self = weak.lock(); self && self->generation_.load() == gen) {
-            self->loading_ = false;
-            self->apply_snapshot(snapshot);
-        }
-    });
-    lv_unlock();
+        lv_lock();
+        lv_async_call([weak, snapshot, gen] {
+            if (auto self = weak.lock(); self && self->generation_.load() == gen) {
+                self->loading_ = false;
+                self->apply_snapshot(snapshot);
+            }
+        });
+        lv_unlock();
+    };
+    run(arg);
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else
@@ -612,64 +617,69 @@ void BenbenClockScreen::update_voice_indicator() {
 }
 
 void BenbenClockScreen::voice_task(void *arg) {
-    auto *context = static_cast<VoiceContext *>(arg);
-    auto weak = context->weak;
-    const uint32_t gen = context->generation;
-    delete context;
-    auto still_running = [weak, gen]() {
-        auto self = weak.lock();
-        return self && self->voice_generation_.load() == gen && !self->voice_stop_.load();
-    };
-    if (still_running()) vTaskDelay(pdMS_TO_TICKS(600));
-    if (still_running()) {
-        const esp_err_t err = audio_output_open(48000, 16, 2, AudioContent::Music);
-        if (err == ESP_OK) {
-            if (!still_running()) {
-                audio_output_close();
-            } else {
-                uint8_t pending[4] = {};
-                std::size_t pending_len = 0;
-                station::http_stream_binary(
-                    "/clock/voice",
-                    [still_running, &pending, &pending_len](uint8_t *data, std::size_t len) {
-                        if (!still_running()) return false;
-                        std::size_t offset = 0;
-                        if (pending_len > 0) {
-                            uint8_t frame[4] = {};
-                            for (std::size_t i = 0; i < pending_len; i++) frame[i] = pending[i];
-                            std::size_t fill = pending_len;
-                            while (fill < 4 && offset < len) frame[fill++] = data[offset++];
-                            if (fill < 4) {
-                                for (std::size_t i = 0; i < fill; i++) pending[i] = frame[i];
-                                pending_len = fill;
-                                return true;
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *context = static_cast<VoiceContext *>(arg);
+        auto weak = context->weak;
+        const uint32_t gen = context->generation;
+        delete context;
+        auto still_running = [weak, gen]() {
+            auto self = weak.lock();
+            return self && self->voice_generation_.load() == gen && !self->voice_stop_.load();
+        };
+        if (still_running()) vTaskDelay(pdMS_TO_TICKS(600));
+        if (still_running()) {
+            const esp_err_t err = audio_output_open(48000, 16, 2, AudioContent::Music);
+            if (err == ESP_OK) {
+                if (!still_running()) {
+                    audio_output_close();
+                } else {
+                    uint8_t pending[4] = {};
+                    std::size_t pending_len = 0;
+                    station::http_stream_binary(
+                        "/clock/voice",
+                        [still_running, &pending, &pending_len](uint8_t *data, std::size_t len) {
+                            if (!still_running()) return false;
+                            std::size_t offset = 0;
+                            if (pending_len > 0) {
+                                uint8_t frame[4] = {};
+                                for (std::size_t i = 0; i < pending_len; i++) frame[i] = pending[i];
+                                std::size_t fill = pending_len;
+                                while (fill < 4 && offset < len) frame[fill++] = data[offset++];
+                                if (fill < 4) {
+                                    for (std::size_t i = 0; i < fill; i++) pending[i] = frame[i];
+                                    pending_len = fill;
+                                    return true;
+                                }
+                                if (audio_output_write(frame, 4) != ESP_OK) return false;
+                                pending_len = 0;
                             }
-                            if (audio_output_write(frame, 4) != ESP_OK) return false;
-                            pending_len = 0;
-                        }
-                        const std::size_t remaining = len - offset;
-                        const std::size_t aligned = remaining & ~static_cast<std::size_t>(3);
-                        if (aligned > 0 &&
-                            audio_output_write(data + offset, aligned) != ESP_OK) {
-                            return false;
-                        }
-                        offset += aligned;
-                        while (offset < len) pending[pending_len++] = data[offset++];
-                        return true;
-                    },
-                    120);
-                audio_output_close();
+                            const std::size_t remaining = len - offset;
+                            const std::size_t aligned = remaining & ~static_cast<std::size_t>(3);
+                            if (aligned > 0 &&
+                                audio_output_write(data + offset, aligned) != ESP_OK) {
+                                return false;
+                            }
+                            offset += aligned;
+                            while (offset < len) pending[pending_len++] = data[offset++];
+                            return true;
+                        },
+                        120);
+                    audio_output_close();
+                }
             }
         }
-    }
-    lv_lock();
-    lv_async_call([weak, gen] {
-        if (auto self = weak.lock(); self && self->voice_generation_.load() == gen) {
-            self->voice_active_ = false;
-            self->update_voice_indicator();
-        }
-    });
-    lv_unlock();
+        lv_lock();
+        lv_async_call([weak, gen] {
+            if (auto self = weak.lock(); self && self->voice_generation_.load() == gen) {
+                self->voice_active_ = false;
+                self->update_voice_indicator();
+            }
+        });
+        lv_unlock();
+    };
+    run(arg);
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else

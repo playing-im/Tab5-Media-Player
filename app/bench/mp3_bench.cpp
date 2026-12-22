@@ -85,64 +85,69 @@ static void stack_probe_task(void *arg) {
 }
 
 static void bench_task(void *arg) {
-    auto *args = static_cast<BenchArgs *>(arg);
-    auto *clip = static_cast<uint8_t *>(heap_caps_malloc(args->clip_bytes, MALLOC_CAP_SPIRAM));
-    auto *pcm = static_cast<int16_t *>(
-        heap_caps_malloc(AUDF_MP3_MAX_FRAMES * 2 * sizeof(int16_t), MALLOC_CAP_SPIRAM));
-    audf_decoder_t *dec = nullptr;
-    audf_mp3_header_t first = {};
-    std::vector<Frame> frames;
-    if (clip && pcm) {
-        memcpy(clip, args->clip, args->clip_bytes);
-        frames = split_frames(clip, args->clip_bytes, &first);
-        audf_mp3_config_t config = {};
-        config.channels = first.channels;
-        config.alloc_caps = args->caps;
-        if (!frames.empty() && audf_mp3_decoder_create(&config, &dec) != ESP_OK) dec = nullptr;
-    }
-    if (dec) {
-        StackProbe probe = { dec, clip, &frames, pcm, xTaskGetCurrentTaskHandle(), 0 };
-        TaskHandle_t task = nullptr;
-        if (xTaskCreatePinnedToCoreWithCaps(stack_probe_task, "mp3_stack", kProbeStackBytes, &probe, 5, &task,
-                                            1, MALLOC_CAP_SPIRAM) == pdPASS) {
-            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-            ESP_LOGI(TAG, "stack: %u of %u bytes used by a task that only decodes",
-                     (unsigned)(kProbeStackBytes - probe.free_bytes), (unsigned)kProbeStackBytes);
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *args = static_cast<BenchArgs *>(arg);
+        auto *clip = static_cast<uint8_t *>(heap_caps_malloc(args->clip_bytes, MALLOC_CAP_SPIRAM));
+        auto *pcm = static_cast<int16_t *>(
+            heap_caps_malloc(AUDF_MP3_MAX_FRAMES * 2 * sizeof(int16_t), MALLOC_CAP_SPIRAM));
+        audf_decoder_t *dec = nullptr;
+        audf_mp3_header_t first = {};
+        std::vector<Frame> frames;
+        if (clip && pcm) {
+            memcpy(clip, args->clip, args->clip_bytes);
+            frames = split_frames(clip, args->clip_bytes, &first);
+            audf_mp3_config_t config = {};
+            config.channels = first.channels;
+            config.alloc_caps = args->caps;
+            if (!frames.empty() && audf_mp3_decoder_create(&config, &dec) != ESP_OK) dec = nullptr;
         }
-        const double cpu_hz = (double)CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 1e6;
-        for (int loop = 0; loop < args->loops; loop++) {
-            audf_decoder_reset(dec);
-            uint64_t cycles = 0, worst = 0, samples = 0;
-            int errors = 0;
-            for (const Frame &f : frames) {
-                std::size_t n = 0;
-                const uint32_t t0 = esp_cpu_get_cycle_count();
-                const esp_err_t e = audf_decoder_decode(dec, clip + f.offset, f.len, pcm, &n);
-                const uint32_t dt = esp_cpu_get_cycle_count() - t0;
-                cycles += dt;
-                if (dt > worst) worst = dt;
-                if (e != ESP_OK) {
-                    errors++;
-                    continue;
-                }
-                samples += n;
+        if (dec) {
+            StackProbe probe = { dec, clip, &frames, pcm, xTaskGetCurrentTaskHandle(), 0 };
+            TaskHandle_t task = nullptr;
+            if (xTaskCreatePinnedToCoreWithCaps(stack_probe_task, "mp3_stack", kProbeStackBytes, &probe, 5, &task,
+                                                1, MALLOC_CAP_SPIRAM) == pdPASS) {
+                ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+                ESP_LOGI(TAG, "stack: %u of %u bytes used by a task that only decodes",
+                         (unsigned)(kProbeStackBytes - probe.free_bytes), (unsigned)kProbeStackBytes);
             }
-            const double secs = (double)samples / first.rate;
-            ESP_LOGI(TAG, "loop %d: Layer %s, %u frames, %d errors, %u Hz x%u, %.0f cycles/frame"
-                     " (worst %" PRIu64 "), %.2f%% of a core",
-                     loop, first.layer == 2 ? "II" : "III", (unsigned)frames.size(), errors,
-                     (unsigned)first.rate, (unsigned)first.channels, (double)cycles / frames.size(), worst,
-                     secs > 0 ? 100.0 * cycles / cpu_hz / secs : 0.0);
+            const double cpu_hz = (double)CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 1e6;
+            for (int loop = 0; loop < args->loops; loop++) {
+                audf_decoder_reset(dec);
+                uint64_t cycles = 0, worst = 0, samples = 0;
+                int errors = 0;
+                for (const Frame &f : frames) {
+                    std::size_t n = 0;
+                    const uint32_t t0 = esp_cpu_get_cycle_count();
+                    const esp_err_t e = audf_decoder_decode(dec, clip + f.offset, f.len, pcm, &n);
+                    const uint32_t dt = esp_cpu_get_cycle_count() - t0;
+                    cycles += dt;
+                    if (dt > worst) worst = dt;
+                    if (e != ESP_OK) {
+                        errors++;
+                        continue;
+                    }
+                    samples += n;
+                }
+                const double secs = (double)samples / first.rate;
+                ESP_LOGI(TAG, "loop %d: Layer %s, %u frames, %d errors, %u Hz x%u, %.0f cycles/frame"
+                         " (worst %" PRIu64 "), %.2f%% of a core",
+                         loop, first.layer == 2 ? "II" : "III", (unsigned)frames.size(), errors,
+                         (unsigned)first.rate, (unsigned)first.channels, (double)cycles / frames.size(), worst,
+                         secs > 0 ? 100.0 * cycles / cpu_hz / secs : 0.0);
+            }
+        } else {
+            ESP_LOGE(TAG, "cannot set up the clip");
         }
-    } else {
-        ESP_LOGE(TAG, "cannot set up the clip");
-    }
-    audf_decoder_destroy(dec);
-    heap_caps_free(pcm);
-    heap_caps_free(clip);
-    ESP_LOGI(TAG, "bench done");
-    delete args;
-    s_busy.store(false);
+        audf_decoder_destroy(dec);
+        heap_caps_free(pcm);
+        heap_caps_free(clip);
+        ESP_LOGI(TAG, "bench done");
+        delete args;
+        s_busy.store(false);
+    };
+    run(arg);
     vTaskDeleteWithCaps(nullptr);
 }
 

@@ -204,6 +204,17 @@ The font chain uses the combined NotoSansCJK subset (see
 [`fonts.md`](fonts.md)) so Traditional/Simplified Chinese Hygge titles and
 Japanese file names render without placeholder boxes.
 
+## Worker tasks and memory hygiene
+
+Every screen that starts short-lived worker tasks (shelf load/health/quote
+prefetch, planner/clock/music/quote fetches, music control, camera snapshot)
+must run the task body inside a `run` lambda/scope before calling
+`vTaskDelete()`: FreeRTOS task self-deletion does not unwind C++, so local
+`std::string`/`std::weak_ptr`/`std::shared_ptr` destructors would otherwise be
+skipped and leak internal RAM (see [`memory.md`](memory.md)). The soak test in
+`tools/memleak_check.py` drives the screen cycles through the harness `mem`
+command and fails on heap drift; use it before a firmware delivery.
+
 ## Idle screen-off eco mode
 
 `app/eco_screen.{hpp,cpp}` is a display-only state machine

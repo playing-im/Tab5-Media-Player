@@ -137,108 +137,108 @@ void CameraScreen::present_frame() {
 }
 
 void CameraScreen::capture_task(void *arg) {
-    auto *ctx = static_cast<TaskContext *>(arg);
-    const std::weak_ptr<CameraScreen> weak = ctx->weak;
-    delete ctx;
-    auto self = weak.lock();
-    if (!self) {
-        vTaskDelete(nullptr);
-        return;
-    }
-    if (self->stop_.load()) {
-        self->release_buffers();
-        self->task_running_.store(false);
-        vTaskDelete(nullptr);
-        return;
-    }
-
-    CsiCamera camera;
-    std::string error;
-    if (!camera.open(&error)) {
-        if (!self->stop_.load()) {
-            lv_lock();
-            const std::string message = "Camera unavailable" + (error.empty() ? "" : ": " + error);
-            lv_async_call([weak, message] {
-                if (auto screen = weak.lock(); screen && !screen->stop_.load())
-                    screen->set_message(message);
-            });
-            lv_unlock();
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *ctx = static_cast<TaskContext *>(arg);
+        const std::weak_ptr<CameraScreen> weak = ctx->weak;
+        delete ctx;
+        auto self = weak.lock();
+        if (!self) return;
+        if (self->stop_.load()) {
+            self->release_buffers();
+            self->task_running_.store(false);
+            return;
         }
-        self->release_buffers();
-        self->task_running_.store(false);
-        vTaskDelete(nullptr);
-        return;
-    }
 
-    uint32_t last_copy = 0;
-    uint32_t pause_until = 0;
-    while (!self->stop_.load()) {
-        const uint32_t now = xTaskGetTickCount();
-        if (self->snap_requested_.exchange(false)) {
-            std::string snap_err;
-            uint8_t *jpeg = nullptr;
-            size_t jpeg_len = 0;
-            const bool ok = camera.snapshot(&jpeg, &jpeg_len, &snap_err);
-            if (jpeg) heap_caps_free(jpeg);
-            const std::string msg = ok
-                ? ("Snapshot OK (" + std::to_string((unsigned)jpeg_len) + " B)")
-                : ("Snapshot failed: " + snap_err);
+        CsiCamera camera;
+        std::string error;
+        if (!camera.open(&error)) {
             if (!self->stop_.load()) {
                 lv_lock();
-                lv_async_call([weak, msg] {
+                const std::string message = "Camera unavailable" + (error.empty() ? "" : ": " + error);
+                lv_async_call([weak, message] {
                     if (auto screen = weak.lock(); screen && !screen->stop_.load())
-                        screen->set_message(msg);
+                        screen->set_message(message);
                 });
                 lv_unlock();
             }
-            // Hold the preview briefly so the result message stays visible.
-            pause_until = xTaskGetTickCount() + pdMS_TO_TICKS(2000);
+            self->release_buffers();
+            self->task_running_.store(false);
+            return;
         }
-        if (self->stop_.load()) break;
-        CsiCamera::Frame frame;
-        if (!camera.dequeue(&frame, 300)) {
-            vTaskDelay(pdMS_TO_TICKS(10));
-            continue;
-        }
-        if (self->stop_.load()) {
-            camera.release(frame);
-            break;
-        }
-        const bool paused = pause_until && (int32_t)(now - pause_until) < 0;
-        // Throttle the CPU copy/LVGL refresh to ~4 fps; the V4L2 queue keeps
-        // draining every frame we dequeue so the CSI pipeline stays live.
-        if (!paused && (now - last_copy) >= pdMS_TO_TICKS(250) &&
-            !self->update_pending_.exchange(true)) {
-            const int write = self->active_.load() == 0 ? 1 : 0;
-            uint8_t *dst = self->frame_buf_[write];
-            const size_t stride = frame.bytesperline ? frame.bytesperline : (size_t)self->width_ * 2;
-            if (dst && frame.data && frame.length >= stride * (size_t)self->height_) {
-                const auto *src = frame.data;
-                for (int y = 0; y < self->preview_height_; y++) {
-                    const uint16_t *srow = reinterpret_cast<const uint16_t *>(
-                        src + (size_t)(y * 2) * stride);
-                    uint16_t *drow = reinterpret_cast<uint16_t *>(
-                        dst + (size_t)y * self->preview_width_ * 2);
-                    for (int x = 0; x < self->preview_width_; x++) {
-                        drow[x] = srow[x * 2];
-                    }
+
+        uint32_t last_copy = 0;
+        uint32_t pause_until = 0;
+        while (!self->stop_.load()) {
+            const uint32_t now = xTaskGetTickCount();
+            if (self->snap_requested_.exchange(false)) {
+                std::string snap_err;
+                uint8_t *jpeg = nullptr;
+                size_t jpeg_len = 0;
+                const bool ok = camera.snapshot(&jpeg, &jpeg_len, &snap_err);
+                if (jpeg) heap_caps_free(jpeg);
+                const std::string msg = ok
+                    ? ("Snapshot OK (" + std::to_string((unsigned)jpeg_len) + " B)")
+                    : ("Snapshot failed: " + snap_err);
+                if (!self->stop_.load()) {
+                    lv_lock();
+                    lv_async_call([weak, msg] {
+                        if (auto screen = weak.lock(); screen && !screen->stop_.load())
+                            screen->set_message(msg);
+                    });
+                    lv_unlock();
                 }
-                lv_lock();
-                lv_async_call([weak] {
-                    if (auto screen = weak.lock(); screen && !screen->stop_.load())
-                        screen->present_frame();
-                });
-                lv_unlock();
-                last_copy = now;
-            } else {
-                self->update_pending_.store(false);
+                // Hold the preview briefly so the result message stays visible.
+                pause_until = xTaskGetTickCount() + pdMS_TO_TICKS(2000);
             }
+            if (self->stop_.load()) break;
+            CsiCamera::Frame frame;
+            if (!camera.dequeue(&frame, 300)) {
+                vTaskDelay(pdMS_TO_TICKS(10));
+                continue;
+            }
+            if (self->stop_.load()) {
+                camera.release(frame);
+                break;
+            }
+            const bool paused = pause_until && (int32_t)(now - pause_until) < 0;
+            // Throttle the CPU copy/LVGL refresh to ~4 fps; the V4L2 queue keeps
+            // draining every frame we dequeue so the CSI pipeline stays live.
+            if (!paused && (now - last_copy) >= pdMS_TO_TICKS(250) &&
+                !self->update_pending_.exchange(true)) {
+                const int write = self->active_.load() == 0 ? 1 : 0;
+                uint8_t *dst = self->frame_buf_[write];
+                const size_t stride = frame.bytesperline ? frame.bytesperline : (size_t)self->width_ * 2;
+                if (dst && frame.data && frame.length >= stride * (size_t)self->height_) {
+                    const auto *src = frame.data;
+                    for (int y = 0; y < self->preview_height_; y++) {
+                        const uint16_t *srow = reinterpret_cast<const uint16_t *>(
+                            src + (size_t)(y * 2) * stride);
+                        uint16_t *drow = reinterpret_cast<uint16_t *>(
+                            dst + (size_t)y * self->preview_width_ * 2);
+                        for (int x = 0; x < self->preview_width_; x++) {
+                            drow[x] = srow[x * 2];
+                        }
+                    }
+                    lv_lock();
+                    lv_async_call([weak] {
+                        if (auto screen = weak.lock(); screen && !screen->stop_.load())
+                            screen->present_frame();
+                    });
+                    lv_unlock();
+                    last_copy = now;
+                } else {
+                    self->update_pending_.store(false);
+                }
+            }
+            camera.release(frame);
         }
-        camera.release(frame);
-    }
-    camera.close();
-    self->release_buffers();
-    self->task_running_.store(false);
+        camera.close();
+        self->release_buffers();
+        self->task_running_.store(false);
+    };
+    run(arg);
     vTaskDelete(nullptr);
 }
 

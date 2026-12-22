@@ -738,16 +738,21 @@ std::shared_ptr<HyggeShelfScreen::LoadedShelf> HyggeShelfScreen::fetch_shelf(
 }
 
 void HyggeShelfScreen::load_task(void *arg) {
-    auto *context = static_cast<LoadTaskContext *>(arg);
-    const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
-    const std::string member = context->member;
-    delete context;
-    auto result = fetch_shelf(member);
-    lv_lock();
-    lv_async_call([weak, result] {
-        if (auto self = weak.lock()) self->finish_loading(result);
-    });
-    lv_unlock();
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *context = static_cast<LoadTaskContext *>(arg);
+        const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
+        const std::string member = context->member;
+        delete context;
+        auto result = fetch_shelf(member);
+        lv_lock();
+        lv_async_call([weak, result] {
+            if (auto self = weak.lock()) self->finish_loading(result);
+        });
+        lv_unlock();
+    };
+    run(arg);
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else
@@ -756,19 +761,24 @@ void HyggeShelfScreen::load_task(void *arg) {
 }
 
 void HyggeShelfScreen::health_task(void *arg) {
-    auto *context = static_cast<HealthTaskContext *>(arg);
-    const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
-    delete context;
-    std::string response;
-    const bool answered = http_call("GET", "/health", nullptr, &response, kHealthTimeoutS);
-    const bool healthy =
-        answered && (response.find("\"ok\": true") != std::string::npos ||
-                     response.find("\"ok\":true") != std::string::npos);
-    lv_lock();
-    lv_async_call([weak, healthy] {
-        if (auto self = weak.lock()) self->finish_health_check(healthy);
-    });
-    lv_unlock();
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *context = static_cast<HealthTaskContext *>(arg);
+        const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
+        delete context;
+        std::string response;
+        const bool answered = http_call("GET", "/health", nullptr, &response, kHealthTimeoutS);
+        const bool healthy =
+            answered && (response.find("\"ok\": true") != std::string::npos ||
+                         response.find("\"ok\":true") != std::string::npos);
+        lv_lock();
+        lv_async_call([weak, healthy] {
+            if (auto self = weak.lock()) self->finish_health_check(healthy);
+        });
+        lv_unlock();
+    };
+    run(arg);
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else
@@ -797,62 +807,67 @@ void HyggeShelfScreen::schedule_quote_prefetch() {
 }
 
 void HyggeShelfScreen::quote_prefetch_task(void *arg) {
-    auto *context = static_cast<QuotePrefetchContext *>(arg);
-    const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
-    const std::string theme = context->theme;
-    delete context;
-    constexpr size_t kQuoteBytes = static_cast<size_t>(1280) * 720 * 2;
-    uint8_t *buffer = nullptr;
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *context = static_cast<QuotePrefetchContext *>(arg);
+        const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
+        const std::string theme = context->theme;
+        delete context;
+        constexpr size_t kQuoteBytes = static_cast<size_t>(1280) * 720 * 2;
+        uint8_t *buffer = nullptr;
 #ifdef ESP_PLATFORM
-    buffer = static_cast<uint8_t *>(
-        heap_caps_malloc(kQuoteBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        buffer = static_cast<uint8_t *>(
+            heap_caps_malloc(kQuoteBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
 #else
-    buffer = static_cast<uint8_t *>(std::malloc(kQuoteBytes));
+        buffer = static_cast<uint8_t *>(std::malloc(kQuoteBytes));
 #endif
-    if (buffer) {
-        const std::string path = "/quote?offset=0&theme=" + theme;
-        size_t written = 0;
-        if (station::http_get_binary(path.c_str(), buffer, kQuoteBytes, &written) &&
-            written == kQuoteBytes) {
-            QuoteCacheSlot slot;
-            std::string body;
-            const std::string layout_path = "/quote/layout?offset=0&theme=" + theme;
-            if (http_call("GET", layout_path.c_str(), nullptr, &body)) {
-                const std::size_t slot_at = body.find("\"slot\"");
-                if (slot_at != std::string::npos) {
-                    const std::string part = body.substr(slot_at);
-                    auto value_of = [&part](const char *key, int fallback) -> int {
-                        const std::string needle = std::string("\"") + key + "\":";
-                        const std::size_t at = part.find(needle);
-                        if (at == std::string::npos) return fallback;
-                        return std::atoi(part.c_str() + at + needle.size());
-                    };
-                    const int x = value_of("x", -1);
-                    const int y = value_of("y", -1);
-                    const int w = value_of("w", 0);
-                    const int h = value_of("h", 0);
-                    if (x >= 0 && y >= 0 && w > 0 && h > 0) {
-                        slot.x = x;
-                        slot.y = y;
-                        slot.w = w;
-                        slot.h = h;
-                        slot.valid = true;
+        if (buffer) {
+            const std::string path = "/quote?offset=0&theme=" + theme;
+            size_t written = 0;
+            if (station::http_get_binary(path.c_str(), buffer, kQuoteBytes, &written) &&
+                written == kQuoteBytes) {
+                QuoteCacheSlot slot;
+                std::string body;
+                const std::string layout_path = "/quote/layout?offset=0&theme=" + theme;
+                if (http_call("GET", layout_path.c_str(), nullptr, &body)) {
+                    const std::size_t slot_at = body.find("\"slot\"");
+                    if (slot_at != std::string::npos) {
+                        const std::string part = body.substr(slot_at);
+                        auto value_of = [&part](const char *key, int fallback) -> int {
+                            const std::string needle = std::string("\"") + key + "\":";
+                            const std::size_t at = part.find(needle);
+                            if (at == std::string::npos) return fallback;
+                            return std::atoi(part.c_str() + at + needle.size());
+                        };
+                        const int x = value_of("x", -1);
+                        const int y = value_of("y", -1);
+                        const int w = value_of("w", 0);
+                        const int h = value_of("h", 0);
+                        if (x >= 0 && y >= 0 && w > 0 && h > 0) {
+                            slot.x = x;
+                            slot.y = y;
+                            slot.w = w;
+                            slot.h = h;
+                            slot.valid = true;
+                        }
                     }
                 }
+                quote_cache_save(0, theme, buffer, kQuoteBytes, slot);
             }
-            quote_cache_save(0, theme, buffer, kQuoteBytes, slot);
-        }
 #ifdef ESP_PLATFORM
-        heap_caps_free(buffer);
+            heap_caps_free(buffer);
 #else
-        std::free(buffer);
+            std::free(buffer);
 #endif
-    }
-    lv_lock();
-    lv_async_call([weak] {
-        if (auto self = weak.lock()) self->quote_prefetching_ = false;
-    });
-    lv_unlock();
+        }
+        lv_lock();
+        lv_async_call([weak] {
+            if (auto self = weak.lock()) self->quote_prefetching_ = false;
+        });
+        lv_unlock();
+    };
+    run(arg);
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else

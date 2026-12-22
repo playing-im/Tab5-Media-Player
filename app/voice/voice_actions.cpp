@@ -86,19 +86,24 @@ struct ControlTaskContext {
 };
 
 void control_task(void *arg) {
-    auto *context = static_cast<ControlTaskContext *>(arg);
-    const std::string control = context->control;
-    delete context;
-    const std::string theme = settings_shelf_dark() ? "dark" : "light";
-    const std::string body = "{\"control\":\"" + control +
-                             "\",\"mode\":\"listening\",\"theme\":\"" + theme + "\"}";
-    std::string response;
-    const bool ok = station::http_call("POST", "/music/control", body.c_str(), &response);
-    if (ok) {
-        ESP_LOGI(kTAG, "station control %s ok", control.c_str());
-    } else {
-        ESP_LOGW(kTAG, "station control %s failed", control.c_str());
-    }
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *context = static_cast<ControlTaskContext *>(arg);
+        const std::string control = context->control;
+        delete context;
+        const std::string theme = settings_shelf_dark() ? "dark" : "light";
+        const std::string body = "{\"control\":\"" + control +
+                                 "\",\"mode\":\"listening\",\"theme\":\"" + theme + "\"}";
+        std::string response;
+        const bool ok = station::http_call("POST", "/music/control", body.c_str(), &response);
+        if (ok) {
+            ESP_LOGI(kTAG, "station control %s ok", control.c_str());
+        } else {
+            ESP_LOGW(kTAG, "station control %s failed", control.c_str());
+        }
+    };
+    run(arg);
 #ifdef ESP_PLATFORM
     vTaskDeleteWithCaps(nullptr);
 #else

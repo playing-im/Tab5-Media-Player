@@ -15,6 +15,9 @@ submodule.
 
 - [`docs/architecture.md`](docs/architecture.md) — component layout and the
   device/simulator split.
+- [`docs/memory.md`](docs/memory.md) — memory hygiene: the FreeRTOS
+  `vTaskDelete` / C++ destructor rule, the device leak soak test
+  (`tools/memleak_check.py`), and heap-tracing diagnosis.
 - [`docs/h264.md`](docs/h264.md) — the in-house H.264 decoder: memory layout,
   the two-core row pipeline, PIE facts, and how to check it bit-exact against
   ffmpeg on the host and on the board.

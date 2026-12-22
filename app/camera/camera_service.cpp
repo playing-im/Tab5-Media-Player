@@ -42,25 +42,30 @@ struct SnapTaskContext {
 };
 
 void snap_task(void *arg) {
-    auto *ctx = static_cast<SnapTaskContext *>(arg);
-    CsiCamera camera;
-    std::string error;
-    if (!camera.open(&error)) {
-        std::strncpy(ctx->error, error.c_str(), sizeof(ctx->error) - 1);
-        ctx->ok = false;
-    } else {
-        uint8_t *jpeg = nullptr;
-        size_t len = 0;
-        ctx->ok = camera.snapshot(&jpeg, &len, &error);
-        camera.close();
-        if (ctx->ok) {
-            ctx->jpeg = jpeg;
-            ctx->jpeg_len = len;
-        } else {
+    // Run the body in a scope so local C++ destructors execute before
+    // vTaskDelete() kills the task (FreeRTOS does not unwind C++).
+    auto run = [](void *arg) {
+        auto *ctx = static_cast<SnapTaskContext *>(arg);
+        CsiCamera camera;
+        std::string error;
+        if (!camera.open(&error)) {
             std::strncpy(ctx->error, error.c_str(), sizeof(ctx->error) - 1);
+            ctx->ok = false;
+        } else {
+            uint8_t *jpeg = nullptr;
+            size_t len = 0;
+            ctx->ok = camera.snapshot(&jpeg, &len, &error);
+            camera.close();
+            if (ctx->ok) {
+                ctx->jpeg = jpeg;
+                ctx->jpeg_len = len;
+            } else {
+                std::strncpy(ctx->error, error.c_str(), sizeof(ctx->error) - 1);
+            }
         }
-    }
-    xSemaphoreGive(ctx->done);
+        xSemaphoreGive(ctx->done);
+    };
+    run(arg);
     vTaskDelete(nullptr);
 }
 
