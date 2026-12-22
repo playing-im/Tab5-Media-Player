@@ -16,6 +16,9 @@ struct VoiceEngineStatus {
     char wake_word[16] = {};
     char state[16] = {};
     unsigned wake_count = 0;
+    // Increments whenever a wake word opened a command window that closed
+    // without a matched command (the UI shows a coloured avatar border).
+    unsigned miss_count = 0;
     int last_command_id = 0;
     char last_action[24] = {};
     int chunk_size = 0;

@@ -146,19 +146,21 @@ bool voice_cmd(int argc, const char *const *argv, void *) {
     const char *action = engine.last_action[0] ? engine.last_action : "-";
     ESP_LOGI(kTAG,
              "mic=%d rms=%.4f peak=%u blocks=%u dark=%d out=%d mn=%d wake=%d state=%s "
-             "word=%s wakes=%u last=%d:%s model=%s chunk=%d rate=%d",
+             "word=%s wakes=%u miss=%u last=%d:%s model=%s chunk=%d rate=%d",
              open ? 1 : 0, rms, peak, blocks, settings_shelf_dark() ? 1 : 0,
              g_output_active.load() ? 1 : 0, engine.mn_ready ? 1 : 0,
              engine.wake_ready ? 1 : 0, state, word, engine.wake_count,
-             engine.last_command_id, action, engine.model[0] ? engine.model : "-",
+             engine.miss_count, engine.last_command_id, action,
+             engine.model[0] ? engine.model : "-",
              engine.chunk_size, engine.sample_rate);
     harness_reply(
         "OK voice mic=%d rms=%.4f peak=%u blocks=%u err=%d bytes=%u mn=%d wake=%d state=%s "
-        "word=%s wakes=%u last=%d:%s model=%s chunk=%d rate=%d",
+        "word=%s wakes=%u miss=%u last=%d:%s model=%s chunk=%d rate=%d",
         open ? 1 : 0, rms, peak, blocks, g_last_err.load(),
         (unsigned)g_last_bytes.load(), engine.mn_ready ? 1 : 0,
         engine.wake_ready ? 1 : 0, state, word, engine.wake_count,
-        engine.last_command_id, action, engine.model[0] ? engine.model : "-",
+        engine.miss_count, engine.last_command_id, action,
+        engine.model[0] ? engine.model : "-",
         engine.chunk_size, engine.sample_rate);
     return true;
 }

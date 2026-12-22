@@ -143,6 +143,11 @@ void note_wake(const char *word) {
     std::strncpy(s_status.wake_word, word ? word : "-", sizeof(s_status.wake_word) - 1);
 }
 
+void note_miss() {
+    std::lock_guard<std::mutex> guard(s_status_lock);
+    s_status.miss_count++;
+}
+
 void note_command(int id, const char *action) {
     std::lock_guard<std::mutex> guard(s_status_lock);
     s_status.last_command_id = id;
@@ -161,7 +166,8 @@ void handle_step(const int16_t *samples, uint64_t now_us,
         voice_wake_reset();
         refractory_until_us = now_us + kPostTimeoutRefractoryUs;
         set_state("idle");
-        ESP_LOGI(kTAG, "command window timeout");
+        note_miss();
+        ESP_LOGI(kTAG, "command window timeout (no command matched)");
     }
 
     const bool in_command = s_command_active;
@@ -241,6 +247,11 @@ void engine_task(void *) {
                 voice_command_begin();
                 set_state("listen");
             }
+            unsigned wakes_before = 0;
+            {
+                std::lock_guard<std::mutex> guard(s_status_lock);
+                wakes_before = s_status.wake_count;
+            }
             if (pcm && voice_wake_ready()) {
                 ESP_LOGI(kTAG, "test replay: %u samples%s", (unsigned)samples,
                          force_listen ? " (listen)" : "");
@@ -251,6 +262,14 @@ void engine_task(void *) {
                 }
             }
             if (s_command_active) {
+                // A wake word that produced no command is the "miss" the UI
+                // reports; a forced listen window without a wake is not.
+                unsigned wakes_after = 0;
+                {
+                    std::lock_guard<std::mutex> guard(s_status_lock);
+                    wakes_after = s_status.wake_count;
+                }
+                if (wakes_after != wakes_before) note_miss();
                 voice_command_end();
                 s_command_active = false;
                 set_state("idle");
