@@ -1415,6 +1415,13 @@ void HyggeShelfScreen::open_persona_menu() {
                                     [weak](lv_event_t *) {
             if (auto self = weak.lock()) self->open_music();
         });
+        style_row(row);
+        // Hygge's own week board (the same Planner screen; the feed reads
+        // Hygge's portal and the palette is Hygge's amber one).
+        row = lv_popover_row_create(pop, TABLER_LAYOUT_GRID, &icon_36, "Planner",
+                                    [weak](lv_event_t *) {
+            if (auto self = weak.lock()) self->open_planner();
+        });
     }
     style_row(row);
 

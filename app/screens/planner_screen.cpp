@@ -44,7 +44,7 @@ struct Palette {
     uint32_t muted = 0xC4B4A4;
     uint32_t accent = 0x38BDF8;
     uint32_t underline = 0xFCD34D;
-    uint32_t today_bg = 0x24262E;
+    uint32_t today_bg = 0x292524;  // stone-800 (neutral today tint in dark)
     lv_opa_t empty_opa = LV_OPA_20;
 };
 
@@ -58,13 +58,11 @@ Palette palette_for(bool benben, bool dark) {
             p.solid = 0x3B3C45;
             p.rule = 0x54585D;
             p.accent = 0x38BDF8;
-            p.today_bg = 0x24262E;
             p.empty_opa = static_cast<lv_opa_t>(255 * 15 / 100);
         } else {
             p.solid = 0x3B3535;
             p.rule = 0x756262;
             p.accent = 0xFBBF24;
-            p.today_bg = 0x241F1D;
             p.empty_opa = static_cast<lv_opa_t>(255 * 45 / 100);
         }
         return p;
@@ -75,7 +73,7 @@ Palette palette_for(bool benben, bool dark) {
     p.text = 0x1C1917;
     p.muted = 0x57534E;
     p.underline = 0xF59E0B;
-    p.today_bg = 0xC7C3BF;
+    p.today_bg = 0xE7E5E4;  // stone-200 (neutral today tint in light)
     p.empty_opa = static_cast<lv_opa_t>(255 * 45 / 100);
     p.accent = benben ? 0x0369A1 : 0xB45309;
     return p;
