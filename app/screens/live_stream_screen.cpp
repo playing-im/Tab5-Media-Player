@@ -281,10 +281,14 @@ void LiveStreamScreen::buildUi() {
     lv_label_set_text(message_label_, "");
     lv_obj_set_width(message_label_, lv_pct(80));
     lv_obj_set_style_text_align(message_label_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(message_label_, lv_color_hex(0x9A9A9A), 0);
     lv_obj_set_style_bg_opa(message_label_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(message_label_, 0, 0);
     lv_obj_set_style_pad_all(message_label_, 0, 0);
-    lv_obj_align(message_label_, LV_ALIGN_CENTER, 0, 0);
+    // The message is a note about what went wrong, not a title card in the
+    // middle of the picture: it sits at the bottom of the video, centred
+    // and grey, just above the bar that carries the stream's own detail.
+    lv_obj_align(message_label_, LV_ALIGN_BOTTOM_MID, 0, -(kBarHeight + 16));
 
     top_bar_ = create_bar(screen, lv_pct(100), kBarHeight, LV_ALIGN_TOP_MID);
     buildTopBar(top_bar_);
