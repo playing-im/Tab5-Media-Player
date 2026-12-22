@@ -37,6 +37,8 @@
 #include "usb_host_msc.hpp"
 #include "usb_host_uac.hpp"
 #include "usb_host_uvc.hpp"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #ifndef ESP_PLATFORM
 #include "wifi_sim.hpp"
 #endif
@@ -77,7 +79,17 @@ static esp_err_t display_init() {
     display_config.buffer.buffers[0] = sram.halves[0];
     display_config.buffer.buffers[1] = sram.halves[1];
     display_config.buffer.buffer_size = sram.half_bytes;
-    return display_manager.create_display(display_config, &s_main);
+    // The panel reports its size only once its driver is up, so a cold boot
+    // can hand create_display a zero-sized panel. Giving up there leaves the
+    // device with no UI and no console at all, so retry for a few seconds
+    // instead: the panel is normally up within the first second.
+    for (int attempt = 0; attempt < 12; attempt++) {
+        const esp_err_t created = display_manager.create_display(display_config, &s_main);
+        if (created == ESP_OK) return ESP_OK;
+        ESP_LOGE(TAG, "create_display: %s", esp_err_to_name(created));
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+    return ESP_ERR_INVALID_STATE;
 }
 
 esp_err_t media_player_mount_sd() {
