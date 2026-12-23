@@ -473,7 +473,8 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             tap_logical(1234, 46)
             time.sleep(0.5)
             capture("benben_avatar_menu")
-            tap_logical(1060, 294)
+            # Backlog added one persona-menu row above Zone.
+            tap_logical(1060, 384)
             time.sleep(1.0)
             harness.settle(600)
             capture("benben_zone_picker")
@@ -497,7 +498,7 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             capture("benben_shelf_zone_symphony")
             tap_logical(1234, 46)
             time.sleep(0.5)
-            tap_logical(1060, 294)
+            tap_logical(1060, 384)
             time.sleep(1.0)
             roon_states_before = station.count_state("roon", "benben")
             tap_logical(1066, 171)
@@ -617,7 +618,7 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             tap_logical(1234, 46)
             time.sleep(0.5)
             capture("hygge_avatar_menu")
-            tap_logical(1060, 294)
+            tap_logical(1060, 384)
             time.sleep(1.0)
             capture("hygge_zone_picker")
             assert station.zone_requests > zone_requests_before
