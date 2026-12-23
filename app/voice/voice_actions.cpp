@@ -26,6 +26,7 @@ enum class ActionKind {
     Chooser,
     Clock,
     Planner,
+    Backlog,
     Schedule,
     Events,
     Diary,
@@ -51,6 +52,9 @@ const ActionDef kActions[] = {
     {"avatar", ActionKind::Chooser, nullptr},
     {"clock", ActionKind::Clock, nullptr},
     {"planner", ActionKind::Planner, nullptr},
+    {"backlog", ActionKind::Backlog, nullptr},
+    {"projects", ActionKind::Backlog, nullptr},
+    {"queue", ActionKind::Backlog, nullptr},
     {"schedule", ActionKind::Schedule, nullptr},
     {"agenda", ActionKind::Schedule, nullptr},
     {"events", ActionKind::Events, nullptr},
@@ -180,6 +184,7 @@ void dispatch_ui(ActionKind kind) {
             case ActionKind::Chooser: shelf->open_avatar_chooser(); break;
             case ActionKind::Clock: shelf->open_clock(); break;
             case ActionKind::Planner: shelf->open_planner(); break;
+            case ActionKind::Backlog: shelf->open_backlog(); break;
             case ActionKind::Schedule: shelf->open_portal_tab(PortalTab::Schedule); break;
             case ActionKind::Events: shelf->open_portal_tab(PortalTab::Events); break;
             case ActionKind::Diary: shelf->open_portal_tab(PortalTab::Diary); break;

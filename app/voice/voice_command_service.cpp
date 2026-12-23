@@ -48,6 +48,7 @@ const VoiceCommandDef kCommands[] = {
     {23, "events"},      // EVENTS / COMING UP (the outward week board)
     {24, "diary"},       // DIARY / JOURNAL (the weekly diary cards)
     {25, "videoday"},    // TODAY'S VIDEO / DAILY VIDEO (the day's broadcast)
+    {26, "backlog"},     // BACKLOG / PROJECTS / QUEUE (project backlog screen)
 };
 
 const char *action_for_id(int id) {

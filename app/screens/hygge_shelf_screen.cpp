@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 #include "hygge_shelf_screen.hpp"
 
+#include "backlog_screen.hpp"
+
 #include "avatar_chooser_screen.hpp"
 #include "benben_clock_screen.hpp"
 #include "home_screen.hpp"
@@ -1558,6 +1560,13 @@ void HyggeShelfScreen::open_persona_menu() {
         });
     }
     style_row(row);
+    // Backlog is its own full-screen read-only screen (T-A): the project
+    // backlog grooming queue from bearlabs.net, reachable for both personas.
+    row = lv_popover_row_create(pop, TABLER_LIST_DETAILS, &icon_36, "Backlog",
+                                [weak](lv_event_t *) {
+        if (auto self = weak.lock()) self->open_backlog();
+    });
+    style_row(row);
     persona_divider_create(pop, true);
     // Both personas can pick the external Roon zone for Tab5.
     row = lv_popover_row_create(pop, TABLER_CAST, &icon_36, "Zone",
@@ -1910,6 +1919,19 @@ void HyggeShelfScreen::open_clock() {
 
 void HyggeShelfScreen::open_planner() {
     open_portal_tab(PortalTab::Planner);
+}
+
+void HyggeShelfScreen::open_backlog() {
+    std::weak_ptr<HyggeShelfScreen> weak =
+        std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
+    auto screen = std::make_shared<BacklogScreen>();
+    screen->set_on_avatar_click([weak] {
+        if (auto self = weak.lock()) {
+            screen_manager.pop();
+            self->open_persona_menu();
+        }
+    });
+    screen_manager.push(screen);
 }
 
 void HyggeShelfScreen::open_portal_tab(PortalTab tab) {

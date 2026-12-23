@@ -1,0 +1,31 @@
+# Backlog screen (T-A): read-only project queue, detail sheet, project switch.
+wait 500
+settle 4000
+voicecmd backlog
+wait 3500
+settle 500
+capture backlog_00_queue.jpg
+# First row center: logical (500, 103) -> raw (103, 780).
+tap 103 780
+wait 900
+capture backlog_01_detail.jpg
+# Tap the dim scrim to close the detail sheet.
+tap 40 40
+wait 500
+# Reveal chrome (tap the top strip), then tap the right project arrow
+# (logical x≈822, y=40 -> raw 40, 458).
+tap 20 640
+wait 600
+capture backlog_02_chrome.jpg
+down 400 200
+wait 150
+move 400 640
+wait 150
+move 400 1080
+wait 150
+up
+wait 3500
+capture backlog_03_next_project.jpg
+voicecmd exit
+wait 1200
+capture backlog_04_back.jpg
