@@ -51,16 +51,16 @@ int64_t music_idle_timeout_us() {
 constexpr std::size_t kAudioPrebufferBytes = 48000 * 4 * 3 / 10;
 
 struct Palette {
-    uint32_t bg;       // right pane / root background
-    uint32_t card;     // left pane background
+    uint32_t bg;       // playback pane / root background
+    uint32_t card;     // queue pane background
     uint32_t card_bg;  // playlist card background
     uint32_t tile;     // number tile background
     uint32_t text, muted, accent, border, track, selection, selection_border;
 };
 
 const Palette &palette() {
-    // Light: stone-300 left pane with white cards and stone-300 ID tiles;
-    // white right pane with stone-300 progress track. The selected track
+    // Light: stone-300 queue pane with white cards and stone-300 ID tiles;
+    // white playback pane with a stone-300 progress track. The selected track
     // outline and its ID text are black in light mode (avatar accent in dark).
     static const Palette light_hygge = {
         0xFFFFFF, 0xD6D3D1, 0xFFFFFF, 0xD6D3D1,
@@ -302,17 +302,23 @@ std::atomic<MusicScreen::Mode> MusicScreen::active_mode_{ MusicScreen::Mode::Lis
 
 void MusicScreen::build() {
     const Palette &p = palette();
+    // Benben mirrors both pane positions AND widths: the wide 768 px playback
+    // pane sits left, the narrow 512 px queue sits right. Hygge keeps the
+    // original 512 px queue on the left and 768 px playback pane on the right.
+    const bool cover_on_left = settings_shelf_benben();
+    const int list_x = cover_on_left ? kRightWidth : 0;
+    const int cover_x = cover_on_left ? 0 : kListWidth;
     lv_obj_set_style_bg_color(root_, lv_color_hex(p.bg), 0);
     lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
     lv_obj_set_style_text_color(root_, lv_color_hex(p.text), 0);
     lv_obj_set_style_pad_all(root_, 0, 0);
     lv_obj_set_scrollable(root_, false);
 
-    // Left pane: playlist cards.
+    // Playlist pane: right for Benben, left for Hygge.
     list_panel_ = lv_obj_create(root_);
     lv_obj_remove_style_all(list_panel_);
     lv_obj_set_size(list_panel_, kListWidth, kHeight);
-    lv_obj_set_pos(list_panel_, 0, 0);
+    lv_obj_set_pos(list_panel_, list_x, 0);
     lv_obj_set_style_bg_color(list_panel_, lv_color_hex(p.card), 0);
     lv_obj_set_style_bg_opa(list_panel_, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_hor(list_panel_, 24, 0);
@@ -334,11 +340,11 @@ void MusicScreen::build() {
     lv_obj_set_scroll_dir(list_, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list_, LV_SCROLLBAR_MODE_OFF);
 
-    // Right pane: cover top, progress + info + controls middle, meta bottom.
+    // Playback pane: cover top, progress + info + controls middle, meta bottom.
     lv_obj_t *panel = lv_obj_create(root_);
     lv_obj_remove_style_all(panel);
     lv_obj_set_size(panel, kRightWidth, kHeight);
-    lv_obj_set_pos(panel, kListWidth, 0);
+    lv_obj_set_pos(panel, cover_x, 0);
     lv_obj_set_style_pad_hor(panel, kRightPad, 0);
     lv_obj_set_style_pad_top(panel, 24, 0);
     lv_obj_set_style_pad_bottom(panel, 12, 0);
@@ -453,7 +459,7 @@ void MusicScreen::build() {
 
     gesture_ = lv_obj_create(root_);
     lv_obj_set_size(gesture_, kRightWidth, kHeight);
-    lv_obj_set_pos(gesture_, kListWidth, 0);
+    lv_obj_set_pos(gesture_, cover_x, 0);
     lv_obj_set_style_bg_opa(gesture_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(gesture_, 0, 0);
     lv_obj_set_style_pad_all(gesture_, 0, 0);

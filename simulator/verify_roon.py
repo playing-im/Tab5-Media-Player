@@ -515,8 +515,8 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             time.sleep(0.6)
             capture("benben_shelf_zone_restored")
 
-            # Benben Roon keeps its original layout with the avatar accent
-            # (sky blue) and the selected zone transiently on entry. Delay
+            # Benben Roon puts playback left and queue right, with the avatar
+            # accent (sky blue) and the selected zone transiently on entry. Delay
             # the first Roon state so the Roon loading animation is visible
             # and changing across frames.
             station.roon_delay = 2.0

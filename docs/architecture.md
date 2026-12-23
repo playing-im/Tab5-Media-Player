@@ -838,15 +838,21 @@ pause only for a lingering local listening player; Roon playback is left
 alone. Today's quote poster is prefetched by the shelf into a PSRAM cache per
 theme and rendered by the quote screen when the station is unreachable.
 
-The light theme follows the stone scale app-wide: in Music the left pane is
-stone-300 with white playlist cards and stone-300 number tiles, and the right
+Music's pane order is persona-specific. Hygge keeps the original 512 px queue
+on the left and 768 px playback pane on the right. Benben mirrors both the
+positions and widths: the wide 768 px playback pane (cover, progress and
+gestures) is on the left, and the narrow 512 px queue is on the right. The
+pane contents and their internal layouts do not change.
+
+The light theme follows the stone scale app-wide: in Music the queue pane is
+stone-300 with white playlist cards and stone-300 number tiles, and the playback
 pane is white with a stone-300 progress track; other light screens use a
 stone-300 page background so white cards stay distinct (stone-900/600 text). The shelf-embedded Settings screen's top-left back label
-reads "Settings". The left 512 px pane is the
+reads "Settings". The 512 px queue pane is the
 opaque `queue` playlist (no header row): scrollable track cards (rounded number tile `01`, `02`, … + title + artist),
 the current `index` outlined in the selection border colour (dark grey in light mode, darker grey in dark) with its number bolded in the selection text colour (black in light mode, amber in dark); tapping a card sends `select` with its index and
 the list scrolls the active card into view. The first card starts at y=16, the same top offset as
-the right-pane cover. The 768 px right pane stacks, with
+the playback-pane cover. The 768 px playback pane stacks, with
 space-between: the clean 560×560 RGB565 `/music/cover` tile at the top (one
 key for playing and paused, top slightly below the first playlist card for
 optical alignment), a cover-width (560 px) progress block (bar + elapsed/total
@@ -857,7 +863,7 @@ stroke), title left-aligned, artist right-aligned — followed by a cover-width
 vertically centred between the title row and the time row. Opening the screen
 sends a `pause` control first, so lingering station playback never auto-plays
 on entry. There are no transport buttons: a transparent gesture layer over
-the whole right pane mirrors P4X — tap = play/pause, swipe left/right =
+the whole playback pane mirrors P4X — tap = play/pause, swipe left/right =
 previous/next, swipe up = volumeup, swipe down = exit Music (pop back to the
 shelf/playlist page) — and tapping a playlist
 card sends `select` through `POST /music/control`. The title/artist row is split into two equal flex halves with an amber message
@@ -897,8 +903,9 @@ stream opens without waiting for the 1 s poll;
 restored on exit. A `schedule` state is the portal timetable resting poster;
 its play button starts that hour's window on the local listening player.
 
-`MusicScreen::Mode::Roon` keeps the original Music layout and palette
-unchanged (no heavy/extra source header), but constructs every state request
+`MusicScreen::Mode::Roon` keeps the same pane contents and palette as
+Listening.im (no heavy/extra source header), including the persona-specific
+pane order above, but constructs every state request
 and control with `mode=roon` and accepts only `source=roon` (plus
 `source=none` for pairing/zone errors). Both personas can open either Music
 mode on Tab5; the accent (progress fill, message, dark selection) follows the
@@ -913,8 +920,8 @@ DAC and has no local AirPlay integration. Roon state and controls therefore
 cannot fall back to listening.im, and exiting leaves the external zone
 playing. The selected zone's label appears transiently (about three seconds)
 on entry in the existing centred message slot; it is not a persistent source
-header and the original layout/palette is unchanged (aside from avatar
-accent).
+header. The palette and pane contents stay shared with Listening.im, with the
+avatar accent applied.
 The chosen member and theme persist in NVS (`settings_shelf_benben`,
 `settings_shelf_dark`); member identity also drives the shelf accent (Benben
 sky blue, Hygge amber).
@@ -1063,7 +1070,11 @@ simulator's quiet-clock timeout and checks Roon pause timeout, playing
 keepalive, paused track-change reset and Listening.im pause timeout against
 the same mock. Every timeout also compares the panel with a fresh Clock/Quote
 capture, and a second Hygge instance covers the Quote fallback (`nix develop
--c python3 simulator/verify_music_idle.py`).
+-c python3 simulator/verify_music_idle.py`). `simulator/verify_music_layout.py`
+checks both personas and both music modes: Benben's 768 px playback / 512 px
+queue mirror and Hygge's original order, including cover tap, next/previous,
+volume/exit swipes and queue selection (`nix develop -c python3
+simulator/verify_music_layout.py`).
 `esp_sr/check_commands.py` guards the phrase-id →
 action table against `commands_en.txt`, including ID 5's ROON mapping and the
 retirement of the old spoken HIFI phrase.
