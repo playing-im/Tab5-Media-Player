@@ -57,6 +57,12 @@ static constexpr lv_opa_t kVoiceBlinkDim = LV_OPA_40;
 static constexpr int kHealthTimeoutS = 2;
 static constexpr uint32_t kSky = 0x38BDF8;
 
+namespace {
+struct ZonePopoverContext {
+    std::weak_ptr<HyggeShelfScreen> weak;
+};
+}  // namespace
+
 static std::string station_unavailable_message() {
     return "Station unavailable at " + std::string(station::host()) + ":" +
            std::to_string(station::port());
@@ -1571,11 +1577,18 @@ void HyggeShelfScreen::open_roon_zone_picker() {
     zone_pop_ = pop;
     lv_obj_set_style_bg_color(pop, lv_color_hex(p.card), 0);
     lv_obj_set_style_bg_opa(pop, LV_OPA_COVER, 0);
+    auto *pop_context = new ZonePopoverContext{
+        std::static_pointer_cast<HyggeShelfScreen>(shared_from_this()),
+    };
     lv_obj_add_event_cb(pop, [](lv_event_t *event) {
-        auto *self = static_cast<HyggeShelfScreen *>(lv_event_get_user_data(event));
-        auto *target = static_cast<lv_obj_t *>(lv_event_get_current_target(event));
-        if (self && self->zone_pop_ == target) self->zone_pop_ = nullptr;
-    }, LV_EVENT_DELETE, this);
+        auto *context = static_cast<ZonePopoverContext *>(lv_event_get_user_data(event));
+        if (!context) return;
+        if (auto self = context->weak.lock()) {
+            auto *target = static_cast<lv_obj_t *>(lv_event_get_current_target(event));
+            if (self->zone_pop_ == target) self->zone_pop_ = nullptr;
+        }
+        delete context;
+    }, LV_EVENT_DELETE, pop_context);
     lv_popover_heading_create(pop, "Roon Zone");
     lv_obj_t *loading = lv_popover_heading_create(pop, "Loading zones...");
     lv_obj_set_style_text_color(loading, lv_color_hex(p.muted), 0);
