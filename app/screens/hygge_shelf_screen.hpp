@@ -110,6 +110,12 @@ private:
         std::string theme;
     };
 
+    struct MusicCountsTaskContext {
+        std::weak_ptr<HyggeShelfScreen> weak;
+        std::string member;
+        uint32_t generation = 0;
+    };
+
     void start_loading();
     void finish_loading(std::shared_ptr<LoadedShelf> result);
     static void load_task(void *arg);
@@ -140,6 +146,11 @@ private:
     void select_roon_zone(const std::string &zone_id);
     static void roon_zone_select_task(void *arg);
     void finish_roon_zone_select(bool ok, const std::string &body);
+    static int fetch_music_queue_count(const std::string &member, const char *mode);
+    void schedule_music_counts_refresh();
+    static void music_counts_task(void *arg);
+    void finish_music_counts_refresh(const std::string &member, uint32_t generation,
+                                     int labs_count, int roon_count);
     void select_member(const std::string &member);
     void open_collection(const Item &item);
     void close_collection();
@@ -199,6 +210,7 @@ private:
     lv_timer_t *voice_timer_ = nullptr;
     lv_obj_t *zone_pop_ = nullptr;
     uint32_t zone_fetch_generation_ = 0;
+    uint32_t music_counts_generation_ = 0;
     bool voice_listening_ = false;
     bool voice_blink_on_ = false;
     bool voice_miss_active_ = false;

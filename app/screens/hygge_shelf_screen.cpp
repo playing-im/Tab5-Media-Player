@@ -697,6 +697,22 @@ void HyggeShelfScreen::attach_poster(Item &item, uint16_t width, uint16_t height
     item.poster = std::move(poster);
 }
 
+int HyggeShelfScreen::fetch_music_queue_count(const std::string &member,
+                                              const char *mode) {
+    std::string music_body;
+    const std::string music_path =
+        "/music/state?mode=" + std::string(mode) + "&theme=dark&member=" + member;
+    if (!http_call("GET", music_path.c_str(), nullptr, &music_body, 6)) return -1;
+    if (!json_bool(music_body, "ok", false)) return -1;
+    const std::string source = json_string(music_body, "source");
+    if (std::strcmp(mode, "roon") == 0) {
+        if (source != "roon") return 0;
+    } else if (source == "roon") {
+        return 0;
+    }
+    return static_cast<int>(json_objects(music_body, "queue").size());
+}
+
 std::shared_ptr<HyggeShelfScreen::LoadedShelf> HyggeShelfScreen::fetch_shelf(
     const std::string &member) {
     auto shelf = std::make_shared<LoadedShelf>();
@@ -707,22 +723,10 @@ std::shared_ptr<HyggeShelfScreen::LoadedShelf> HyggeShelfScreen::fetch_shelf(
         shelf->status = "Starting...";
         return shelf;
     }
-    auto music_queue_count = [&](const char *mode) {
-        std::string music_body;
-        const std::string music_path =
-            "/music/state?mode=" + std::string(mode) + "&theme=dark&member=" + member;
-        if (!http_call("GET", music_path.c_str(), nullptr, &music_body, 6)) return 0;
-        if (!json_bool(music_body, "ok", false)) return 0;
-        const std::string source = json_string(music_body, "source");
-        if (std::strcmp(mode, "roon") == 0) {
-            if (source != "roon") return 0;
-        } else if (source == "roon") {
-            return 0;
-        }
-        return static_cast<int>(json_objects(music_body, "queue").size());
-    };
-    shelf->labs_count = music_queue_count("listening");
-    shelf->roon_count = music_queue_count("roon");
+    const int labs = fetch_music_queue_count(member, "listening");
+    const int roon = fetch_music_queue_count(member, "roon");
+    shelf->labs_count = labs > 0 ? labs : 0;
+    shelf->roon_count = roon > 0 ? roon : 0;
     for (const std::string &row : json_objects(body, "videos")) {
         Item item;
         item.id = json_string(row, "id");
@@ -1841,6 +1845,56 @@ void HyggeShelfScreen::finish_roon_zone_select(bool ok, const std::string &body)
     } else {
         status_ = error.empty() ? "Could not switch Roon zone" : error;
     }
+    rebuild_toolbar();
+    if (accepted) schedule_music_counts_refresh();
+}
+
+void HyggeShelfScreen::schedule_music_counts_refresh() {
+    auto self = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
+    const uint32_t generation = ++music_counts_generation_;
+    auto *context = new MusicCountsTaskContext{ self, member_, generation };
+#ifdef ESP_PLATFORM
+    const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
+        music_counts_task, "music_counts", 12288, context, 1, nullptr, tskNO_AFFINITY,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    const BaseType_t created =
+        xTaskCreate(music_counts_task, "music_counts", 12288, context, 1, nullptr);
+#endif
+    if (created != pdPASS) delete context;
+}
+
+void HyggeShelfScreen::music_counts_task(void *arg) {
+    auto run = [](void *arg) {
+        auto *context = static_cast<MusicCountsTaskContext *>(arg);
+        const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
+        const std::string member = context->member;
+        const uint32_t generation = context->generation;
+        delete context;
+        const int labs = fetch_music_queue_count(member, "listening");
+        const int roon = fetch_music_queue_count(member, "roon");
+        lv_lock();
+        lv_async_call([weak, member, generation, labs, roon] {
+            if (auto self = weak.lock()) {
+                self->finish_music_counts_refresh(member, generation, labs, roon);
+            }
+        });
+        lv_unlock();
+    };
+    run(arg);
+#ifdef ESP_PLATFORM
+    vTaskDeleteWithCaps(nullptr);
+#else
+    vTaskDelete(nullptr);
+#endif
+}
+
+void HyggeShelfScreen::finish_music_counts_refresh(const std::string &member,
+                                                   uint32_t generation,
+                                                   int labs_count, int roon_count) {
+    if (member != member_ || generation != music_counts_generation_) return;
+    if (labs_count >= 0) labs_count_ = labs_count;
+    if (roon_count >= 0) roon_count_ = roon_count;
     rebuild_toolbar();
 }
 

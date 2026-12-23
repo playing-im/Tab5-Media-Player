@@ -301,6 +301,18 @@ class MockStation:
                 }
             )
             return state
+        roon_queue = [
+            {
+                "title": "My One and Only Love",
+                "artist": "John Coltrane",
+                "duration": 240.0,
+            },
+            {"title": "Next Roon Track", "artist": "Roon", "duration": 200.0},
+        ]
+        if self.selected_zone_id != "zone-bearblack":
+            roon_queue.append(
+                {"title": "Symphony Roon Track", "artist": "Roon", "duration": 210.0}
+            )
         state.update(
             {
                 "source": "roon",
@@ -315,14 +327,7 @@ class MockStation:
                 "source_label": f"Roon · {self.selected_zone_name()}",
                 "cover_key": "roon-cover",
                 "cover_paused_key": "roon-cover",
-                "queue": [
-                    {
-                        "title": "My One and Only Love",
-                        "artist": "John Coltrane",
-                        "duration": 240.0,
-                    },
-                    {"title": "Next Roon Track", "artist": "Roon", "duration": 200.0},
-                ],
+                "queue": roon_queue,
                 "index": 0,
             }
         )
@@ -452,16 +457,34 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             harness.settle(600)
             capture("benben_zone_picker")
             assert station.zone_requests > 0, "zone picker did not fetch /music/zones"
+            roon_states_before = station.count_state("roon", "benben")
             tap_logical(1066, 243)
             time.sleep(1.2)
             assert station.zone_posts[-1]["zone_id"] == "zone-symphony", station.zone_posts[-1]
+            for _ in range(30):
+                if station.count_state("roon", "benben") > roon_states_before:
+                    break
+                time.sleep(0.2)
+            else:
+                raise AssertionError("zone switch did not refresh the Music counts")
+            time.sleep(0.6)
+            capture("benben_shelf_zone_symphony")
             tap_logical(1234, 46)
             time.sleep(0.5)
             tap_logical(1060, 294)
             time.sleep(1.0)
+            roon_states_before = station.count_state("roon", "benben")
             tap_logical(1066, 171)
             time.sleep(1.2)
             assert station.zone_posts[-1]["zone_id"] == "zone-bearblack", station.zone_posts[-1]
+            for _ in range(30):
+                if station.count_state("roon", "benben") > roon_states_before:
+                    break
+                time.sleep(0.2)
+            else:
+                raise AssertionError("restoring the zone did not refresh the Music counts")
+            time.sleep(0.6)
+            capture("benben_shelf_zone_restored")
 
             # Benben Roon keeps its original layout with the avatar accent
             # (sky blue) and the selected zone transiently on entry.
