@@ -109,7 +109,7 @@ private:
     static void control_task(void *arg);
 
     void schedule_state();
-    void finish_state(bool ok, const std::string &body);
+    void finish_state(bool ok, const std::string &body, bool from_poll = false);
     void apply_state(const State &state);
     void rebuild_queue();
     void update_queue_selection();

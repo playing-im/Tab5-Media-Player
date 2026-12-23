@@ -568,7 +568,7 @@ void MusicScreen::state_task(void *arg) {
             if (auto self = weak.lock();
                 self && self->generation_.load() == gen && self->state_serial_.load() == serial) {
                 self->state_fetching_.store(false);
-                self->finish_state(ok, body);
+                self->finish_state(ok, body, true);
             }
         });
         lv_unlock();
@@ -582,7 +582,7 @@ void MusicScreen::state_task(void *arg) {
 }
 
 
-void MusicScreen::finish_state(bool ok, const std::string &body) {
+void MusicScreen::finish_state(bool ok, const std::string &body, bool from_poll) {
     if (!ok) {
         station_ok_ = false;
         have_state_ = false;
@@ -656,6 +656,10 @@ void MusicScreen::finish_state(bool ok, const std::string &body) {
             fallback_to_default();
             return;
         }
+    } else if (from_poll) {
+        // A control error is shown on its own response, then stops sticking:
+        // the first valid poll after recovery returns to state.message.
+        control_message_.clear();
     }
     if (!initial_state_handled_) {
         initial_state_handled_ = true;

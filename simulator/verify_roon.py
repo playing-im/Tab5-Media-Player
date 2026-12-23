@@ -120,7 +120,9 @@ class MockStation:
                 with station._lock:
                     station.controls.append(body)
                     payload = station.control(body)
-                self.reply_json(payload)
+                # Match station_server.py: failed controls are HTTP 400 with
+                # the error JSON; the device still reads that body.
+                self.reply_json(payload, 200 if payload.get("ok") else 400)
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)

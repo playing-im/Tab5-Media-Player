@@ -116,7 +116,11 @@ bool http_call(const char *method, const char *path, const char *body,
     if (status) *status = CallStatus::Unreachable;
     const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (fd < 0) return false;
-    const int timeout_s = 8;
+    // A favorite toggle may wait up to 20 s in the bridge (station waits 25 s);
+    // keep the device call long enough to receive that answer, while state and
+    // other calls keep the short 8 s budget.
+    const bool is_control = path && std::strcmp(path, "/music/control") == 0;
+    const int timeout_s = is_control ? 30 : 8;
     timeval timeout = { timeout_s, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
