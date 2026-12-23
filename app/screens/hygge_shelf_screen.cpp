@@ -123,6 +123,36 @@ static int json_int(const std::string &object, const char *key, int fallback) {
     return std::atoi(object.c_str() + at + needle.size());
 }
 
+static bool json_bool(const std::string &object, const char *key, bool fallback) {
+    const std::string needle = std::string("\"") + key + "\":";
+    std::size_t at = object.find(needle);
+    if (at == std::string::npos) return fallback;
+    at += needle.size();
+    while (at < object.size() && (object[at] == ' ' || object[at] == '\t' ||
+                                  object[at] == '\n' || object[at] == '\r')) {
+        at++;
+    }
+    if (object.compare(at, 4, "true") == 0) return true;
+    if (object.compare(at, 5, "false") == 0) return false;
+    return fallback;
+}
+
+static std::string json_escape(const std::string &value) {
+    std::string out;
+    out.reserve(value.size() + 8);
+    for (char c : value) {
+        switch (c) {
+            case '\\': out += "\\\\"; break;
+            case '"': out += "\\\""; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default: out.push_back(c); break;
+        }
+    }
+    return out;
+}
+
 static std::string play_error(const std::string &response) {
     const std::string error = json_string(response, "error");
     if (error.empty()) return station_unavailable_message();
@@ -1457,6 +1487,11 @@ void HyggeShelfScreen::open_persona_menu() {
             if (auto self = weak.lock()) self->open_roon();
         });
         style_row(row);
+        row = lv_popover_row_create(pop, TABLER_CAST, &icon_36, "Roon Zone",
+                                    [weak](lv_event_t *) {
+            if (auto self = weak.lock()) self->open_roon_zone_picker();
+        });
+        style_row(row);
         row = lv_popover_row_create(pop, TABLER_CLOCK, &icon_36, "Clock",
                                     [weak](lv_event_t *) {
             if (auto self = weak.lock()) self->open_clock();
@@ -1521,6 +1556,182 @@ void HyggeShelfScreen::open_persona_menu() {
     if (x > max_x) x = max_x;
     if (y < 16) y = 16;
     lv_obj_set_pos(pop, x, y);
+}
+
+void HyggeShelfScreen::open_roon_zone_picker() {
+    if (member_ != "benben") return;
+    if (zone_pop_) {
+        lv_obj_t *old = zone_pop_;
+        zone_pop_ = nullptr;
+        lv_popover_close(old);
+    }
+    const Palette &p = palette();
+    const uint32_t generation = ++zone_fetch_generation_;
+    lv_obj_t *pop = lv_popover_open(avatar_);
+    zone_pop_ = pop;
+    lv_obj_set_style_bg_color(pop, lv_color_hex(p.card), 0);
+    lv_obj_set_style_bg_opa(pop, LV_OPA_COVER, 0);
+    lv_obj_add_event_cb(pop, [](lv_event_t *event) {
+        auto *self = static_cast<HyggeShelfScreen *>(lv_event_get_user_data(event));
+        auto *target = static_cast<lv_obj_t *>(lv_event_get_current_target(event));
+        if (self && self->zone_pop_ == target) self->zone_pop_ = nullptr;
+    }, LV_EVENT_DELETE, this);
+    lv_popover_heading_create(pop, "Roon Zone");
+    lv_obj_t *loading = lv_popover_heading_create(pop, "Loading zones...");
+    lv_obj_set_style_text_color(loading, lv_color_hex(p.muted), 0);
+    schedule_roon_zones(generation);
+}
+
+void HyggeShelfScreen::schedule_roon_zones(uint32_t generation) {
+    auto self = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
+    auto *context = new RoonZonesTaskContext{ self, generation };
+#ifdef ESP_PLATFORM
+    const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
+        roon_zones_task, "roon_zones", 12288, context, 1, nullptr, tskNO_AFFINITY,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    const BaseType_t created =
+        xTaskCreate(roon_zones_task, "roon_zones", 12288, context, 1, nullptr);
+#endif
+    if (created != pdPASS) {
+        delete context;
+        finish_roon_zones(false, "", generation);
+    }
+}
+
+void HyggeShelfScreen::roon_zones_task(void *arg) {
+    auto run = [](void *arg) {
+        auto *context = static_cast<RoonZonesTaskContext *>(arg);
+        const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
+        const uint32_t generation = context->generation;
+        delete context;
+        std::string body;
+        station::CallStatus status = station::CallStatus::Ok;
+        const bool ok = http_call("GET", "/music/zones", nullptr, &body, 8, &status);
+        if (!ok) {
+            ESP_LOGW(kTAG, "roon zones failed: %s", station::call_status_name(status));
+        }
+        lv_lock();
+        lv_async_call([weak, ok, body, generation] {
+            if (auto self = weak.lock()) self->finish_roon_zones(ok, body, generation);
+        });
+        lv_unlock();
+    };
+    run(arg);
+#ifdef ESP_PLATFORM
+    vTaskDeleteWithCaps(nullptr);
+#else
+    vTaskDelete(nullptr);
+#endif
+}
+
+void HyggeShelfScreen::finish_roon_zones(bool ok, const std::string &body,
+                                         uint32_t generation) {
+    if (generation != zone_fetch_generation_ || !zone_pop_) return;
+    const Palette &p = palette();
+    lv_obj_clean(zone_pop_);
+    lv_popover_heading_create(zone_pop_, "Roon Zone");
+    auto add_note = [&](const std::string &text) {
+        lv_obj_t *note = lv_popover_heading_create(zone_pop_, text.c_str());
+        lv_obj_set_style_text_color(note, lv_color_hex(p.muted), 0);
+    };
+    if (!ok) {
+        add_note("Station unavailable");
+        return;
+    }
+    if (!json_bool(body, "ok", false)) {
+        const std::string error = json_string(body, "error");
+        add_note(error.empty() ? "Roon zones unavailable" : error);
+        return;
+    }
+    std::vector<ZoneOption> zones;
+    for (const std::string &row : json_objects(body, "zones")) {
+        ZoneOption option;
+        option.zone_id = json_string(row, "zone_id");
+        option.display_name = json_string(row, "display_name");
+        option.selected = json_bool(row, "selected", false);
+        if (option.display_name.empty()) option.display_name = option.zone_id;
+        if (!option.zone_id.empty()) zones.push_back(std::move(option));
+    }
+    const std::string error = json_string(body, "error");
+    if (!error.empty()) add_note(error);
+    if (zones.empty()) {
+        add_note("No Roon zones");
+        return;
+    }
+    std::weak_ptr<HyggeShelfScreen> weak =
+        std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
+    for (const ZoneOption &zone : zones) {
+        lv_obj_t *row = lv_popover_row_create(
+            zone_pop_, TABLER_CAST, &icon_36, zone.display_name.c_str(),
+            [weak, zone_id = zone.zone_id](lv_event_t *) {
+                if (auto self = weak.lock()) self->select_roon_zone(zone_id);
+            });
+        for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
+            lv_obj_t *child = lv_obj_get_child(row, i);
+            lv_obj_set_style_text_color(child, lv_color_hex(i < 2 ? p.text : p.accent), 0);
+        }
+        lv_popover_row_set_checked(row, zone.selected);
+    }
+}
+
+void HyggeShelfScreen::select_roon_zone(const std::string &zone_id) {
+    if (zone_id.empty()) return;
+    auto self = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
+    auto *context = new RoonZoneSelectTaskContext{
+        self, zone_id, dark_ ? "dark" : "light",
+    };
+#ifdef ESP_PLATFORM
+    const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
+        roon_zone_select_task, "roon_zone", 12288, context, 1, nullptr, tskNO_AFFINITY,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    const BaseType_t created =
+        xTaskCreate(roon_zone_select_task, "roon_zone", 12288, context, 1, nullptr);
+#endif
+    if (created != pdPASS) {
+        delete context;
+        status_ = "Could not switch Roon zone";
+        rebuild_toolbar();
+    }
+}
+
+void HyggeShelfScreen::roon_zone_select_task(void *arg) {
+    auto run = [](void *arg) {
+        auto *context = static_cast<RoonZoneSelectTaskContext *>(arg);
+        const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
+        const std::string zone_id = context->zone_id;
+        const std::string theme = context->theme;
+        delete context;
+        const std::string payload =
+            "{\"zone_id\":\"" + json_escape(zone_id) + "\",\"theme\":\"" +
+            json_escape(theme) + "\"}";
+        std::string response;
+        const bool ok = http_call("POST", "/music/zone", payload.c_str(), &response);
+        lv_lock();
+        lv_async_call([weak, ok, response] {
+            if (auto self = weak.lock()) self->finish_roon_zone_select(ok, response);
+        });
+        lv_unlock();
+    };
+    run(arg);
+#ifdef ESP_PLATFORM
+    vTaskDeleteWithCaps(nullptr);
+#else
+    vTaskDelete(nullptr);
+#endif
+}
+
+void HyggeShelfScreen::finish_roon_zone_select(bool ok, const std::string &body) {
+    const bool accepted = ok && json_bool(body, "ok", false);
+    const std::string name = json_string(body, "selected_zone_name");
+    const std::string error = json_string(body, "error");
+    if (accepted && !name.empty()) {
+        status_ = "Roon zone · " + name;
+    } else {
+        status_ = error.empty() ? "Could not switch Roon zone" : error;
+    }
+    rebuild_toolbar();
 }
 
 void HyggeShelfScreen::open_clock() {

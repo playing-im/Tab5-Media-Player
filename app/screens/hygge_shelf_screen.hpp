@@ -91,6 +91,23 @@ private:
         uint32_t error;
     };
 
+    struct ZoneOption {
+        std::string zone_id;
+        std::string display_name;
+        bool selected = false;
+    };
+
+    struct RoonZonesTaskContext {
+        std::weak_ptr<HyggeShelfScreen> weak;
+        uint32_t generation = 0;
+    };
+
+    struct RoonZoneSelectTaskContext {
+        std::weak_ptr<HyggeShelfScreen> weak;
+        std::string zone_id;
+        std::string theme;
+    };
+
     void start_loading();
     void finish_loading(std::shared_ptr<LoadedShelf> result);
     static void load_task(void *arg);
@@ -112,6 +129,13 @@ private:
     void change_page(int delta);
     void open_settings();
     void open_persona_menu();
+    void open_roon_zone_picker();
+    void schedule_roon_zones(uint32_t generation);
+    static void roon_zones_task(void *arg);
+    void finish_roon_zones(bool ok, const std::string &body, uint32_t generation);
+    void select_roon_zone(const std::string &zone_id);
+    static void roon_zone_select_task(void *arg);
+    void finish_roon_zone_select(bool ok, const std::string &body);
     void select_member(const std::string &member);
     void open_collection(const Item &item);
     void close_collection();
@@ -167,6 +191,8 @@ private:
     lv_timer_t *error_hide_timer_ = nullptr;
     lv_timer_t *health_timer_ = nullptr;
     lv_timer_t *voice_timer_ = nullptr;
+    lv_obj_t *zone_pop_ = nullptr;
+    uint32_t zone_fetch_generation_ = 0;
     bool voice_listening_ = false;
     bool voice_blink_on_ = false;
     bool voice_miss_active_ = false;

@@ -32,12 +32,23 @@ ZONE = "BearBlack / System Output"
 
 class MockStation:
     def __init__(self) -> None:
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self.scenario = "roon"
         self.roon_playing = True
         self.state_modes: list[str] = []
         self.controls: list[dict[str, object]] = []
+        self.zone_posts: list[dict[str, object]] = []
+        self.zone_requests = 0
         self.audio_requests = 0
+        self.zones = [
+            {"zone_id": "zone-bearblack", "display_name": ZONE, "state": "playing"},
+            {
+                "zone_id": "zone-symphony",
+                "display_name": "Symphony Desktop",
+                "state": "paused",
+            },
+        ]
+        self.selected_zone_id = "zone-bearblack"
         station = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -45,7 +56,7 @@ class MockStation:
                 return
 
             def reply_json(self, payload: dict[str, object], status: int = 200) -> None:
-                data = json.dumps(payload).encode("utf-8")
+                data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
@@ -102,6 +113,24 @@ class MockStation:
                 if parsed.path == "/music/cover":
                     self.reply_bytes(bytes(560 * 560 * 2))
                     return
+                if parsed.path == "/music/zones":
+                    with station._lock:
+                        station.zone_requests += 1
+                        payload = {
+                            "ok": True,
+                            "zones": [
+                                {
+                                    **zone,
+                                    "selected": zone["zone_id"]
+                                    == station.selected_zone_id,
+                                }
+                                for zone in station.zones
+                            ],
+                            "selected_zone_id": station.selected_zone_id,
+                            "selected_zone_name": station.selected_zone_name(),
+                        }
+                    self.reply_json(payload)
+                    return
                 if parsed.path == "/music/audio":
                     with station._lock:
                         station.audio_requests += 1
@@ -113,10 +142,33 @@ class MockStation:
                 parsed = urlsplit(self.path)
                 length = int(self.headers.get("Content-Length", "0"))
                 raw = self.rfile.read(length)
+                body = json.loads(raw.decode("utf-8"))
+                if parsed.path == "/music/zone":
+                    with station._lock:
+                        station.zone_posts.append(body)
+                        requested = str(body.get("zone_id") or "")
+                        match = next(
+                            (zone for zone in station.zones if zone["zone_id"] == requested),
+                            None,
+                        )
+                        if match is None:
+                            payload = {
+                                "ok": False,
+                                "error": f"Roon zone unavailable: {requested}",
+                            }
+                        else:
+                            station.selected_zone_id = match["zone_id"]
+                            payload = {
+                                "ok": True,
+                                "selected_zone_id": match["zone_id"],
+                                "selected_zone_name": match["display_name"],
+                                "state": station.state("roon"),
+                            }
+                    self.reply_json(payload, 200 if payload.get("ok") else 400)
+                    return
                 if parsed.path != "/music/control":
                     self.reply_json({"ok": False, "error": "not found"}, 404)
                     return
-                body = json.loads(raw.decode("utf-8"))
                 with station._lock:
                     station.controls.append(body)
                     payload = station.control(body)
@@ -146,6 +198,13 @@ class MockStation:
     def count_state(self, mode: str) -> int:
         with self._lock:
             return self.state_modes.count(mode)
+
+    def selected_zone_name(self) -> str:
+        with self._lock:
+            for zone in self.zones:
+                if zone["zone_id"] == self.selected_zone_id:
+                    return str(zone["display_name"])
+            return ZONE
 
     def base_state(self, mode: str) -> dict[str, object]:
         return {
@@ -228,7 +287,7 @@ class MockStation:
                 "album": "Ballads",
                 "position": 12.0,
                 "duration": 240.0,
-                "source_label": f"Roon · {ZONE}",
+                "source_label": f"Roon · {self.selected_zone_name()}",
                 "cover_key": "roon-cover",
                 "cover_paused_key": "roon-cover",
                 "queue": [
@@ -344,6 +403,29 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             assert station.controls[-1]["mode"] == "roon"
             close()
 
+            # Runtime zone picker: Benben's persona menu opens the live zone
+            # list, selecting a zone posts only its zone_id, and the Roon
+            # screen shows the selected zone transiently on entry.
+            tap_logical(1234, 46)
+            time.sleep(0.4)
+            tap_logical(1060, 222)
+            time.sleep(1.0)
+            harness.settle(600)
+            capture("roon_zone_picker")
+            tap_logical(1066, 243)
+            time.sleep(1.2)
+            harness.settle(800)
+            capture("roon_zone_selected")
+            assert station.zone_posts, "zone picker did not POST /music/zone"
+            assert station.zone_posts[-1]["zone_id"] == "zone-symphony", station.zone_posts[-1]
+            tap_logical(1234, 46)
+            time.sleep(0.4)
+            tap_logical(1060, 150)
+            time.sleep(1.8)
+            capture("roon_symphony_entry")
+            assert station.state("roon")["source_label"] == "Roon · Symphony Desktop"
+            close()
+
             # hifi is only an action-level compatibility input; it still
             # produces roon requests. MUSIC is rejected without closing Roon.
             roon_before = station.count_state("roon")
@@ -397,6 +479,8 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             assert station.count_state("roon") == roon_before
 
             assert station.audio_requests == 0, "Roon opened local Tab5 audio"
+            assert station.zone_requests > 0, "zone picker never fetched /music/zones"
+            assert station.selected_zone_id == "zone-symphony"
             assert set(station.state_modes) == {"roon", "listening"}
             assert station.controls, "no voice transport reached the mock"
             for control in station.controls:

@@ -499,6 +499,8 @@ void MusicScreen::onEnter() {
     initial_state_handled_ = false;
     state_error_ = false;
     entering_ = true;
+    entry_notice_.clear();
+    entry_notice_pending_ = true;
     schedule_state();
     update_loader();
 }
@@ -518,6 +520,11 @@ void MusicScreen::onExit() {
         lv_timer_delete(progress_timer_);
         progress_timer_ = nullptr;
     }
+    if (notice_timer_) {
+        lv_timer_delete(notice_timer_);
+        notice_timer_ = nullptr;
+    }
+    entry_notice_.clear();
     stop_audio();
     listening_loader_set_active(loader_, false);
     audio_output_apply_volume(saved_volume_);
@@ -682,8 +689,30 @@ void MusicScreen::apply_state(const State &state) {
     state_ = state;
     have_state_ = true;
     state_at_us_ = esp_timer_get_time();
+    if (roon_mode() && entry_notice_pending_ && state.source == "roon" &&
+        state.message.empty() && !state.source_label.empty()) {
+        entry_notice_pending_ = false;
+        entry_notice_ = state.source_label;
+        if (!notice_timer_) {
+            notice_timer_ = lv_timer_create([](lv_timer_t *timer) {
+                auto *self = static_cast<MusicScreen *>(lv_timer_get_user_data(timer));
+                self->notice_timer_ = nullptr;
+                self->entry_notice_.clear();
+                lv_timer_delete(timer);
+                if (!self->message_label_) return;
+                const std::string &message = self->control_message_.empty()
+                                                 ? self->state_.message
+                                                 : self->control_message_;
+                lv_label_set_text(self->message_label_, message.c_str());
+                lv_obj_set_hidden(self->message_label_, message.empty());
+            }, 3200, this);
+        }
+    }
     if (message_label_) {
-        const std::string &message = control_message_.empty() ? state.message : control_message_;
+        std::string message = control_message_.empty() ? state.message : control_message_;
+        if (message.empty() && roon_mode() && !entry_notice_.empty()) {
+            message = entry_notice_;
+        }
         lv_label_set_text(message_label_, message.c_str());
         lv_obj_set_hidden(message_label_, message.empty());
     }

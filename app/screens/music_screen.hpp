@@ -148,6 +148,7 @@ private:
     lv_obj_t *message_label_ = nullptr;
     lv_timer_t *state_timer_ = nullptr;
     lv_timer_t *progress_timer_ = nullptr;
+    lv_timer_t *notice_timer_ = nullptr;
 
     std::shared_ptr<CoverImage> image_owner_;
     lv_image_dsc_t dsc_ = {};
@@ -156,6 +157,8 @@ private:
     static std::atomic<Mode> active_mode_;
     State state_;
     std::string control_message_;
+    std::string entry_notice_;
+    bool entry_notice_pending_ = true;
     bool station_ok_ = false;
     bool have_state_ = false;
     std::string theme_ = "dark";
