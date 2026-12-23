@@ -707,13 +707,22 @@ std::shared_ptr<HyggeShelfScreen::LoadedShelf> HyggeShelfScreen::fetch_shelf(
         shelf->status = "Starting...";
         return shelf;
     }
-    std::string music_body;
-    const std::string music_path =
-        "/music/state?mode=listening&theme=dark&member=" + member;
-    if (http_call("GET", music_path.c_str(), nullptr, &music_body, 6)) {
-        shelf->music_count =
-            static_cast<int>(json_objects(music_body, "queue").size());
-    }
+    auto music_queue_count = [&](const char *mode) {
+        std::string music_body;
+        const std::string music_path =
+            "/music/state?mode=" + std::string(mode) + "&theme=dark&member=" + member;
+        if (!http_call("GET", music_path.c_str(), nullptr, &music_body, 6)) return 0;
+        if (!json_bool(music_body, "ok", false)) return 0;
+        const std::string source = json_string(music_body, "source");
+        if (std::strcmp(mode, "roon") == 0) {
+            if (source != "roon") return 0;
+        } else if (source == "roon") {
+            return 0;
+        }
+        return static_cast<int>(json_objects(music_body, "queue").size());
+    };
+    shelf->labs_count = music_queue_count("listening");
+    shelf->roon_count = music_queue_count("roon");
     for (const std::string &row : json_objects(body, "videos")) {
         Item item;
         item.id = json_string(row, "id");
@@ -1061,7 +1070,8 @@ void HyggeShelfScreen::finish_loading(std::shared_ptr<LoadedShelf> result) {
     videos_ = std::move(result->videos);
     local_ = std::move(result->local);
     stories_ = std::move(result->stories);
-    music_count_ = result->music_count;
+    labs_count_ = result->labs_count;
+    roon_count_ = result->roon_count;
     collections_.clear();
     pages_[0] = pages_[1] = pages_[2] = 0;
     if (!videos_.empty()) tab_ = 0;
@@ -1142,7 +1152,7 @@ void HyggeShelfScreen::rebuild_toolbar() {
         }
     }
     const int counts[3] = {
-        music_count_,
+        labs_count_ + roon_count_,
         static_cast<int>(videos_.size() + local_.size()),
         static_cast<int>(stories_.size()),
     };
@@ -1599,17 +1609,19 @@ void HyggeShelfScreen::open_music_menu() {
     auto style_row = [&p](lv_obj_t *row) {
         for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
             lv_obj_set_style_text_color(lv_obj_get_child(row, i),
-                                        lv_color_hex(p.text), 0);
+                                        lv_color_hex(i < 2 ? p.text : p.accent), 0);
         }
     };
+    const std::string labs = "Labs · " + std::to_string(labs_count_);
     lv_obj_t *row = lv_popover_row_create(
-        pop, TABLER_MUSIC, &icon_36, "Labs",
+        pop, TABLER_MUSIC, &icon_36, labs.c_str(),
         [weak](lv_event_t *) {
             if (auto self = weak.lock()) self->open_music();
         });
     style_row(row);
+    const std::string roon = "Roon · " + std::to_string(roon_count_);
     row = lv_popover_row_create(
-        pop, TABLER_CAST, &icon_36, "Roon",
+        pop, TABLER_CAST, &icon_36, roon.c_str(),
         [weak](lv_event_t *) {
             if (auto self = weak.lock()) self->open_roon();
         });

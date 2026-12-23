@@ -63,7 +63,8 @@ private:
         std::vector<Item> videos;
         std::vector<Item> local;
         std::vector<Item> stories;
-        int music_count = 0;
+        int labs_count = 0;
+        int roon_count = 0;
         std::string status;
         bool ok = false;
     };
@@ -158,7 +159,8 @@ private:
     std::vector<Item> stories_;
     std::vector<Item> local_;
     std::vector<CollectionFrame> collections_;
-    int music_count_ = 0;
+    int labs_count_ = 0;
+    int roon_count_ = 0;
     int pages_[3] = { 0, 0, 0 };
     bool loaded_ = false;
     bool loading_ = false;
