@@ -31,10 +31,35 @@ from harness import Harness, HarnessError, SimLink  # noqa: E402
 ZONE = "BearBlack / System Output"
 
 
+def _quote_poster_bytes() -> bytes:
+    """A visible two-band RGB565 poster for the loopback mock.
+
+    All-zero bytes decode as a black frame, which makes the voice progress
+    bar look as if it replaced the quote content; the mock must keep a visible
+    picture behind the overlaid bar.
+    """
+    def rgb565_le(r: int, g: int, b: int) -> bytes:
+        value = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+        return bytes((value & 0xFF, value >> 8))
+
+    row_top = rgb565_le(58, 66, 78) * 1280
+    row_bottom = rgb565_le(74, 58, 44) * 1280
+    return row_top * 432 + row_bottom * 288
+
+
+_QUOTE_POSTER = _quote_poster_bytes()
+
+
 class MockStation:
     def __init__(self, *, quote_delay: float = 0.0) -> None:
         self._lock = threading.RLock()
         self.quote_delay = quote_delay
+        self.quote_random_day = "12-22"
+        self.quote_paths: list[str] = []
+        self.quote_voice_delay = 0.0
+        self.quote_voice_paths: list[str] = []
+        self.quote_voice_status_paths: list[str] = []
+        self.quote_voice_started = 0.0
         self.roon_delay = 0.0
         self.scenario = "roon"
         self.roon_playing = True
@@ -121,13 +146,70 @@ class MockStation:
                     height = int(query.get("h", ["90"])[0])
                     self.reply_bytes(bytes(width * height * 2))
                     return
+                if parsed.path == "/quote/random":
+                    exclude = query.get("exclude", [""])[0]
+                    with station._lock:
+                        station.quote_paths.append(self.path)
+                    day = station.quote_random_day
+                    if day == exclude:
+                        day = "12-23"
+                    self.reply_json({"ok": True, "day": day})
+                    return
                 if parsed.path == "/quote":
+                    with station._lock:
+                        station.quote_paths.append(self.path)
                     if station.quote_delay > 0:
                         time.sleep(station.quote_delay)
-                    self.reply_bytes(bytes(1280 * 720 * 2))
+                    self.reply_bytes(_QUOTE_POSTER)
                     return
                 if parsed.path == "/quote/layout":
-                    self.reply_json({"slot": {"x": 20, "y": 20, "w": 32, "h": 32}})
+                    with station._lock:
+                        station.quote_paths.append(self.path)
+                    day = query.get("day", ["12-21"])[0]
+                    self.reply_json({"slot": {"x": 20, "y": 20, "w": 32, "h": 32}, "day": day})
+                    return
+                if parsed.path == "/quote/voice/status":
+                    with station._lock:
+                        station.quote_voice_status_paths.append(self.path)
+                        if station.quote_voice_started <= 0:
+                            station.quote_voice_started = time.monotonic()
+                        elapsed = time.monotonic() - station.quote_voice_started
+                    if elapsed < 0.7:
+                        stage = "text"
+                        progress = min(40, 10 + int(elapsed * 30))
+                    elif elapsed < 1.5:
+                        stage = "voice"
+                        progress = min(92, 50 + int((elapsed - 0.7) * 30))
+                    else:
+                        stage = "ready"
+                        progress = 100
+                    self.reply_json(
+                        {
+                            "ok": True,
+                            "stage": stage,
+                            "progress": progress,
+                            "text_cached": False,
+                            "voice_cached": False,
+                            "ready": stage == "ready",
+                        }
+                    )
+                    return
+                if parsed.path == "/quote/voice":
+                    with station._lock:
+                        station.quote_voice_paths.append(self.path)
+                    if station.quote_voice_delay > 0:
+                        time.sleep(station.quote_voice_delay)
+                    data = bytes(4800)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("X-Sample-Rate", "48000")
+                    self.send_header("X-Channels", "2")
+                    self.send_header("X-Bits", "16")
+                    self.end_headers()
+                    self.wfile.write(data)
+                    with station._lock:
+                        station.quote_voice_started = 0.0
                     return
                 if parsed.path == "/music/state":
                     mode = query.get("mode", ["listening"])[0]

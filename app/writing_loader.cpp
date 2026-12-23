@@ -15,7 +15,7 @@
 
 namespace {
 
-constexpr int kSize = 120;
+constexpr int kSize = 240;
 constexpr float kScale = kSize / 64.0f;
 constexpr size_t kPixels = kSize * kSize;
 constexpr size_t kColorBytes = kPixels * 2;
@@ -33,10 +33,6 @@ Rgb rgb(uint32_t hex) {
         static_cast<float>((hex >> 8) & 0xFF),
         static_cast<float>(hex & 0xFF),
     };
-}
-
-Rgb mix(Rgb a, Rgb b, float t) {
-    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
 }
 
 uint16_t pack565(Rgb c) {
@@ -127,15 +123,6 @@ float nibCoverage(float x, float y) {
         }
     }
     return std::clamp(0.5f + (inside ? distance : -distance) * kScale, 0.0f, 1.0f);
-}
-
-float tileCoverage(float x, float y) {
-    const float qx = std::fabs(x - 32.0f) - 18.0f;
-    const float qy = std::fabs(y - 32.0f) - 18.0f;
-    const float outside = std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f));
-    const float inside = std::min(std::max(qx, qy), 0.0f);
-    const float distance = outside + inside - 14.0f;
-    return std::clamp(0.5f - distance * kScale, 0.0f, 1.0f);
 }
 
 struct FillState {
@@ -240,20 +227,8 @@ void render(WritingLoader &loader, uint32_t elapsed_ms) {
     std::memset(loader.mark_data, 0, kDataBytes);
     const float phase = static_cast<float>(elapsed_ms % kCycleMs) / kCycleMs;
 
-    // The dark rounded tile and its subtle diagonal gradient.
-    const Rgb tile_top = rgb(0x2B2833);
-    const Rgb tile_bottom = rgb(0x17161C);
-    for (int y = 0; y < kSize; ++y) {
-        for (int x = 0; x < kSize; ++x) {
-            const float px = (x + 0.5f) / kScale;
-            const float py = (y + 0.5f) / kScale;
-            const float coverage = tileCoverage(px, py);
-            if (coverage <= 0.0f) continue;
-            const float t = std::clamp((px * 16.0f + py * 64.0f) / (16.0f * 16.0f + 64.0f * 64.0f),
-                                       0.0f, 1.0f);
-            put(loader, x, y, mix(tile_top, tile_bottom, t), coverage);
-        }
-    }
+    // Transparent background: only the nib and its ripples are drawn, so the
+    // animation sits over the quote poster instead of covering it with a tile.
 
     // Empty nib first; the five staggered ink bands then fill over it.
     const Rgb empty_nib = rgb(0x26232C);

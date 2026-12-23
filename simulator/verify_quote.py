@@ -43,6 +43,40 @@ def amber_dash_pixels(path: Path) -> int:
     return count
 
 
+def amber_progress_pixels(path: Path, crop: str = "6:1280:714:0") -> int:
+    """Count amber pixels in the full-width bottom preparation bar."""
+    raw = subprocess.check_output(
+        [
+            "ffmpeg", "-v", "error", "-i", str(path),
+            "-vf", f"crop={crop},format=rgb24",
+            "-frames:v", "1", "-f", "rawvideo", "-",
+        ]
+    )
+    count = 0
+    for offset in range(0, len(raw), 3):
+        r, g, b = raw[offset], raw[offset + 1], raw[offset + 2]
+        if r > 180 and 120 < g < 220 and b < 100:
+            count += 1
+    return count
+
+
+def poster_patch_rgb(path: Path) -> tuple[float, float, float]:
+    """Average colour of a poster area away from the bottom bar and icon."""
+    raw = subprocess.check_output(
+        [
+            "ffmpeg", "-v", "error", "-i", str(path),
+            "-vf", "crop=80:80:300:500,format=rgb24",
+            "-frames:v", "1", "-f", "rawvideo", "-",
+        ]
+    )
+    count = len(raw) // 3
+    return (
+        sum(raw[0::3]) / count,
+        sum(raw[1::3]) / count,
+        sum(raw[2::3]) / count,
+    )
+
+
 def verify(sim: Path, out: Path, show_log: bool) -> None:
     station = MockStation(quote_delay=7.0)
     out.mkdir(parents=True, exist_ok=True)
@@ -116,6 +150,12 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             assert deferred_amber == 0, (
                 f"stale indicator returned during deferred reveal (amber={deferred_amber})"
             )
+            assert amber_progress_pixels(deferred) == 0, (
+                "a loading tap started narration and showed the progress bar"
+            )
+            with station._lock:
+                assert not station.quote_voice_paths, station.quote_voice_paths
+                assert not station.quote_voice_status_paths, station.quote_voice_status_paths
             harness.cmd("voicecmd exit")
             time.sleep(1.0)
             harness.capture(str(out / "quote_05_back.jpg"))
@@ -137,9 +177,82 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
                 fast_poster.stat().st_size,
                 poster_size,
             )
+
+            # Upward swipe in Quote requests a random quote by day key instead
+            # of walking the date offset. The random poster then restores the
+            # amber author dash after its entrance.
+            station.quote_delay = 0.0
+            harness.down(500, 640)
+            time.sleep(0.08)
+            for y in (400, 300, 200):
+                harness.move(y, 640)
+                time.sleep(0.06)
+            harness.up()
+            time.sleep(1.0)
+            with station._lock:
+                paths = list(station.quote_paths)
+            assert any(
+                path.startswith("/quote/random?exclude=12-21") for path in paths
+            ), paths
+            assert any(path.startswith("/quote?day=12-22&") for path in paths), paths
+            assert any(path.startswith("/quote/layout?day=12-22&") for path in paths), paths
+            random_loading = out / "quote_08_random_loading.jpg"
+            harness.capture(str(random_loading))
+            assert amber_dash_pixels(random_loading) == 0, "dash floated over random loading"
+            time.sleep(4.0)
+            random_poster = out / "quote_09_random_poster.jpg"
+            harness.capture(str(random_poster))
+            assert amber_dash_pixels(random_poster) > 10, "random poster author dash missing"
+
+            # Tapping to prepare narration shows the full-width amber
+            # progress bar flush with the bottom edge while the host writes
+            # the reading and synthesizes its voice, then hides it at playback.
+            poster_before = poster_patch_rgb(random_poster)
+            assert max(poster_before) > 40, f"mock poster is too dark: {poster_before}"
+            station.quote_voice_delay = 3.0
+            harness.tap(360, 640)
+            time.sleep(0.45)
+            progress_text = out / "quote_10_voice_progress_text.jpg"
+            harness.capture(str(progress_text))
+            text_pixels = amber_progress_pixels(progress_text)
+            flush_pixels = amber_progress_pixels(progress_text, "2:1280:718:0")
+            assert text_pixels > 100, f"voice progress bar not visible (amber={text_pixels})"
+            assert flush_pixels > 20, "voice progress bar is not flush with the bottom edge"
+            poster_during = poster_patch_rgb(progress_text)
+            assert max(abs(a - b) for a, b in zip(poster_before, poster_during)) < 12, (
+                "progress bar hid or replaced the quote poster",
+                poster_before,
+                poster_during,
+            )
+            time.sleep(0.90)
+            progress_voice = out / "quote_11_voice_progress_voice.jpg"
+            harness.capture(str(progress_voice))
+            voice_pixels = amber_progress_pixels(progress_voice)
+            assert voice_pixels > text_pixels, (
+                "voice progress did not advance",
+                text_pixels,
+                voice_pixels,
+            )
+            with station._lock:
+                status_paths = list(station.quote_voice_status_paths)
+                voice_paths = list(station.quote_voice_paths)
+            assert any(path.startswith("/quote/voice/status?day=12-22") for path in status_paths), status_paths
+            assert any(path.startswith("/quote/voice?day=12-22") for path in voice_paths), voice_paths
+
+            time.sleep(3.8)
+            progress_done = out / "quote_12_voice_progress_done.jpg"
+            harness.capture(str(progress_done))
+            done_pixels = amber_progress_pixels(progress_done)
+            assert done_pixels == 0, f"voice progress bar stayed after playback (amber={done_pixels})"
+
             harness.cmd("voicecmd exit")
             time.sleep(1.0)
-            print(f"PASS: V4 loading frames + poster + exit; capture sizes={hashes}", flush=True)
+            print(
+                "PASS: V4 loading frames + poster + day-loading dash guard "
+                "+ random upward quote + voice progress bar + exit; "
+                f"capture sizes={hashes}",
+                flush=True,
+            )
         finally:
             harness.quit()
             link.close()

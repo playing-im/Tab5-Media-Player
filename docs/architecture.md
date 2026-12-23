@@ -975,9 +975,11 @@ V4 Ink Fill replaces the old static loading card: five bands fill the nib on a
 4.4 s cycle, the hole pulses and three ripples fade. A fast or prefetched poster
 waits in PSRAM until that whole cycle has played; a slow poster appears as soon
 as both conditions hold, never before. `WritingLoader` rasterises one reusable
-120×120 RGB565A8 frame in PSRAM at 20 fps rather than adding a PNG sequence to
-the nearly-full resources partition; success, errors, day changes and exit stop
-its timer, and screen destruction frees the frame. The host renders the walkingweekend quote in
+240×240 RGB565A8 frame in PSRAM at 20 fps rather than adding a PNG sequence to
+the nearly-full resources partition. Its background is transparent: there is
+no dark tile, only the nib, filling ink bands, breather hole and ripples over
+the screen (or the previous poster during a day change). Success, errors, day
+changes and exit stop its timer, and screen destruction frees the frame. The host renders the walkingweekend quote in
 Hygge's Handlee personality face (regular weight, no date) over a full-bleed
 photo with a dynamic, semi-transparent dark bottom panel shared by both
 themes; the author stays right-aligned on the last quote line when that line
@@ -988,17 +990,28 @@ idle and replaces it with an amber speaker icon while narration is active.
 The amber dash / speaker indicator is hidden whenever the writing loader is
 actually on screen, including the deferred reveal of a fast or cached poster;
 error messages without a poster also clear the old slot so a stale dash cannot
-float over the animation or error card. The Tab5 streams the body straight
-into a PSRAM frame buffer (`http_get_binary`, no large internal-heap copy). There is no on-screen back button: swipe right
-advances a day, swipe left goes back, and swipe down exits to the shelf's
-videos tab. Tapping the poster toggles spoken narration: mirroring P4X Hygge,
+float over the animation or error card. Taps are ignored until the poster is
+presented, so narration cannot start for the previous quote while a day or
+random poster is still loading. The Tab5 streams the body straight
+into a PSRAM frame buffer (`http_get_binary`, no large internal-heap copy).
+There is no on-screen back button: swipe right advances a date, swipe left
+goes back to the previous date, swipe up asks `/quote/random?exclude=<day>`
+for a random quote and loads it through the same `day=MM-DD` poster/layout
+protocol (with `/quote/voice?day=` for narration), and swipe down exits to
+the shelf's videos tab. Date browsing keeps its `offset=` cursor, so a later
+left/right swipe resumes from the last date position. Tapping the poster
+toggles spoken narration: mirroring P4X Hygge,
 the host composes a five-segment reading once a day through the shared LLM
 chain (Kimi → MiniMax → Ollama), keeps it under
 `~/.cache/hygge-tab5/quote_say/v2/<MM-DD>.txt`, falls back to the verbatim
 quote + author when composition fails, and synthesizes it in Hygge's Fish
-voice (`/quote/voice?offset=`, cached 48 kHz stereo s16le PCM). The device
-waits 1 s before starting playback and streams the PCM straight into
-`audio_output_write`. Voice needs `FISH_AUDIO_KEY` (or `FISH_API_KEY`) plus the
+voice (`/quote/voice?offset=`, cached 48 kHz stereo s16le PCM; random quotes
+use `day=<MM-DD>`). While preparing, `/quote/voice/status` reports the shared
+text → voice → ready progress, and the device draws a 6 px Hygge-amber bar
+flush across the bottom edge (full width) that advances with that progress and
+hides when playback starts. The device waits 1 s before starting playback and
+streams the PCM straight into `audio_output_write`. Voice needs
+`FISH_AUDIO_KEY` (or `FISH_API_KEY`) plus the
 LLM provider env in the station environment; `station.sh` loads the gitignored
 `tab5/.env` for these. The station is an independent host process; only
 upstream quote data and approved assets are shared with the P4X duo station.
