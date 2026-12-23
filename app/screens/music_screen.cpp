@@ -268,6 +268,8 @@ std::vector<MusicScreen::Track> parse_queue(const std::string &body) {
 
 MusicScreen::CoverImage::~CoverImage() { free_cover(data); }
 
+std::atomic<MusicScreen::Mode> MusicScreen::active_mode_{ MusicScreen::Mode::Listening };
+
 void MusicScreen::build() {
     const Palette &p = palette();
     lv_obj_set_style_bg_color(root_, lv_color_hex(p.bg), 0);
@@ -433,7 +435,7 @@ void MusicScreen::build() {
         if (indev) lv_indev_get_point(indev, &press_);
     });
     lv_obj_add_event_fn(gesture_, LV_EVENT_PRESSING, [this](lv_event_t *event) {
-        if (swiped_ || !station_ok_) return;
+        if (swiped_) return;
         lv_indev_t *indev = lv_event_get_indev(event);
         if (!indev) return;
         lv_point_t point = {};
@@ -443,18 +445,20 @@ void MusicScreen::build() {
         if (std::abs(dy) >= 80 && std::abs(dy) > std::abs(dx)) {
             swiped_ = true;
             if (dy > 0) {
+                // Downward swipe is always the way back, even when the
+                // station/source is unavailable or rejected.
                 screen_manager.pop();
-            } else {
+            } else if (can_control()) {
                 send_control("volumeup");
             }
             return;
         }
         if (std::abs(dx) < 80 || std::abs(dx) <= std::abs(dy)) return;
         swiped_ = true;
-        send_control(dx > 0 ? "next" : "previous");
+        if (can_control()) send_control(dx > 0 ? "next" : "previous");
     });
     lv_obj_add_event_fn(gesture_, LV_EVENT_CLICKED, [this](lv_event_t *) {
-        if (swiped_ || !station_ok_) return;
+        if (swiped_ || !can_control()) return;
         send_control("playpause");
     });
 
@@ -469,6 +473,7 @@ void MusicScreen::build() {
 }
 
 void MusicScreen::onEnter() {
+    active_mode_.store(mode_);
     theme_ = settings_shelf_dark() ? "dark" : "light";
     wake_avatar_.refresh_theme(settings_shelf_dark(), settings_shelf_benben());
     saved_volume_ = audio_output_volume();
@@ -499,6 +504,8 @@ void MusicScreen::onEnter() {
 }
 
 void MusicScreen::onExit() {
+    Mode expected = mode_;
+    active_mode_.compare_exchange_strong(expected, Mode::Listening);
     generation_.fetch_add(1);
     cover_generation_.fetch_add(1);
     state_fetching_.store(false);
@@ -522,7 +529,7 @@ void MusicScreen::schedule_state() {
     state_fetching_.store(true);
     auto self = std::static_pointer_cast<MusicScreen>(shared_from_this());
     const uint32_t serial = state_serial_.fetch_add(1) + 1;
-    auto *context = new StateTaskContext{ self, generation_.load(), serial, theme_ };
+    auto *context = new StateTaskContext{ self, generation_.load(), serial, mode_name(), theme_ };
 #ifdef ESP_PLATFORM
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
         state_task, "music_state", 12288, context, 2, nullptr, tskNO_AFFINITY,
@@ -545,9 +552,10 @@ void MusicScreen::state_task(void *arg) {
         const std::weak_ptr<MusicScreen> weak = context->weak;
         const uint32_t gen = context->generation;
         const uint32_t serial = context->serial;
+        const std::string mode = context->mode;
         const std::string theme = context->theme;
         delete context;
-        const std::string path = "/music/state?mode=listening&theme=" + theme;
+        const std::string path = "/music/state?mode=" + mode + "&theme=" + theme;
         std::string body;
         station::CallStatus status = station::CallStatus::Ok;
         const bool ok = station::http_call("GET", path.c_str(), nullptr, &body, &status);
@@ -583,7 +591,7 @@ void MusicScreen::finish_state(bool ok, const std::string &body) {
         update_progress();
         update_loader();
         set_status("Station unavailable");
-        if (++station_failures_ >= 3) {
+        if (!roon_mode() && ++station_failures_ >= 3) {
             fallback_to_default();
         }
         return;
@@ -621,14 +629,37 @@ void MusicScreen::finish_state(bool ok, const std::string &body) {
         update_progress();
         update_loader();
         set_status(state.message.empty() ? "Music unavailable" : state.message.c_str());
-        if (++station_failures_ >= 3) {
+        if (!roon_mode() && ++station_failures_ >= 3) {
             fallback_to_default();
         }
         return;
     }
+    const bool expected_source = roon_mode()
+                                     ? (state.source == "roon" || state.source == "none")
+                                     : (state.source == "listening" ||
+                                        state.source == "schedule" || state.source == "none");
+    const bool source_rejected = !expected_source;
+    if (source_rejected) {
+        // A mode never borrows the other source's current track. In particular,
+        // an old station's Roon-first listening response is not Hygge Music.
+        State rejected;
+        rejected.ok = true;
+        rejected.source = "none";
+        rejected.source_label = roon_mode() ? "Roon" : "Listening.im";
+        rejected.message = roon_mode() ? "Roon source unavailable"
+                                       : "Listening.im source unavailable";
+        rejected.volume = state.volume;
+        state = std::move(rejected);
+        if (!roon_mode() && ++station_failures_ >= 3) {
+            // Do not trap someone on listening when the station keeps
+            // answering with the wrong source: return to the default screen.
+            fallback_to_default();
+            return;
+        }
+    }
     if (!initial_state_handled_) {
         initial_state_handled_ = true;
-        if (state.source == "listening" && state.should_play) {
+        if (!roon_mode() && state.source == "listening" && state.should_play) {
             // Opening Music must not auto-play the station's local listening
             // player: freeze it paused and ask the station to pause silently;
             // Roon keeps playing (it plays in its own zone, not on Tab5).
@@ -637,9 +668,9 @@ void MusicScreen::finish_state(bool ok, const std::string &body) {
             send_control("pause", -1, true);
         }
     }
-    station_failures_ = 0;
+    if (!source_rejected) station_failures_ = 0;
     station_ok_ = true;
-    state_error_ = false;
+    state_error_ = state.source == "none";
     apply_state(state);
 }
 
@@ -648,16 +679,29 @@ void MusicScreen::apply_state(const State &state) {
     have_state_ = true;
     state_at_us_ = esp_timer_get_time();
     if (message_label_) {
-        lv_label_set_text(message_label_, control_message_.c_str());
-        lv_obj_set_hidden(message_label_, control_message_.empty());
+        const std::string &message = control_message_.empty() ? state.message : control_message_;
+        lv_label_set_text(message_label_, message.c_str());
+        lv_obj_set_hidden(message_label_, message.empty());
     }
 
     if (title_label_) lv_label_set_text(title_label_, state.title.c_str());
     if (artist_label_) lv_label_set_text(artist_label_, state.artist.c_str());
-    audio_output_apply_volume(state.volume);
+    // Roon volume belongs to its external zone. It must never reconfigure the
+    // Tab5's local output; only listening.im opens local PCM playback.
+    if (!roon_mode()) audio_output_apply_volume(state.volume);
 
     const bool paused = state.state == "paused" && !state.cover_paused_key.empty();
     const std::string desired = paused ? state.cover_paused_key : state.cover_key;
+    if (desired.empty() && !desired_cover_key_.empty()) {
+        desired_cover_key_.clear();
+        requested_cover_key_.clear();
+        shown_cover_key_.clear();
+        failed_cover_key_.clear();
+        cover_generation_.fetch_add(1);
+        cover_fetching_.store(false);
+        lv_obj_set_hidden(image_, true);
+        image_owner_.reset();
+    }
     if (!desired.empty() && desired != desired_cover_key_) {
         desired_cover_key_ = desired;
         cover_generation_.fetch_add(1);
@@ -673,7 +717,7 @@ void MusicScreen::apply_state(const State &state) {
     rebuild_queue();
     update_queue_selection();
 
-    if (state.source == "listening" && state.should_play) {
+    if (!roon_mode() && state.source == "listening" && state.should_play) {
         if (audio_active_.load()) {
             if (!audio_track_id_.empty() && audio_track_id_ != state.track_id) {
                 stop_audio();
@@ -771,7 +815,7 @@ void MusicScreen::rebuild_queue() {
         lv_label_set_text(artist, track.artist.c_str());
         lv_obj_set_clickable(artist, false);
         lv_obj_add_event_fn(card, LV_EVENT_CLICKED, [this, i](lv_event_t *) {
-            if (!station_ok_) return;
+            if (!can_control()) return;
             send_control("select", static_cast<int>(i));
         });
         cards_.push_back(card);
@@ -1024,10 +1068,16 @@ void MusicScreen::audio_task(void *arg) {
 #endif
 }
 
+bool MusicScreen::can_control() const {
+    if (!station_ok_ || !have_state_) return false;
+    if (roon_mode()) return state_.source == "roon";
+    return state_.source == "listening" || state_.source == "schedule";
+}
+
 void MusicScreen::send_control(const char *control, int index, bool silent) {
     auto self = std::static_pointer_cast<MusicScreen>(shared_from_this());
     auto *context = new ControlTaskContext{
-        self, control ? control : "", "listening", theme_, index, silent,
+        self, control ? control : "", mode_name(), theme_, index, silent,
     };
 #ifdef ESP_PLATFORM
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
@@ -1070,10 +1120,13 @@ void MusicScreen::control_task(void *arg) {
                 // updating for good.
                 self->state_serial_.fetch_add(1);
                 self->state_fetching_.store(false);
+                self->control_message_ = error;
                 if (!state_body.empty()) {
                     self->finish_state(true, state_body);
+                } else if (self->message_label_) {
+                    lv_label_set_text(self->message_label_, error.c_str());
+                    lv_obj_set_hidden(self->message_label_, error.empty());
                 }
-                self->control_message_ = error;
                 self->schedule_state();
             }
         });
@@ -1135,7 +1188,7 @@ void MusicScreen::update_progress() {
    music screen and go back to the persona's default mode (Hygge: the quote,
    Benben: the clock). */
 void MusicScreen::fallback_to_default() {
-    if (fallback_done_) return;
+    if (fallback_done_ || roon_mode()) return;
     fallback_done_ = true;
     auto self = std::static_pointer_cast<MusicScreen>(shared_from_this());
     screen_manager.pop();

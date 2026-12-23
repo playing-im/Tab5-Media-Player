@@ -24,6 +24,7 @@ public:
     void open_planner();
     void open_portal_tab(PortalTab tab);
     void open_music();
+    void open_roon();
     void open_quote();
     void open_avatar_chooser();
     void open_video_tab();

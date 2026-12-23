@@ -13,7 +13,7 @@ SERVICE = HERE.parent / "app" / "voice" / "voice_command_service.cpp"
 
 ALLOWED_ACTIONS = {
     "chooser", "clock", "planner", "schedule", "events", "diary", "videoday",
-    "quote", "music", "hifi", "video", "local", "reading", "exit",
+    "quote", "music", "roon", "video", "local", "reading", "exit",
     "play", "pause", "playpause", "next", "previous", "volumeup",
     "volumedown", "stop",
 }
@@ -55,6 +55,9 @@ def main() -> int:
     tbl = table()
     if set(cmds) != set(tbl):
         print("id mismatch: commands", sorted(cmds), "firmware", sorted(tbl))
+        return 1
+    if cmds.get(5) != ["ROON"] or tbl.get(5) != "roon":
+        print("id 5 must expose ROON only and emit the canonical roon action")
         return 1
     # Resolve each firmware action against the actions reachable from the model
     # through the same fixed mapping (IDs 1..18); keep aliases consistent.

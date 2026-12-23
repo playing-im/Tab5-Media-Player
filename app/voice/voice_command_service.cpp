@@ -27,7 +27,7 @@ const VoiceCommandDef kCommands[] = {
     {2, "clock"},        // CLOCK
     {3, "quote"},        // QUOTE
     {4, "music"},        // MUSIC
-    {5, "hifi"},         // HIFI
+    {5, "roon"},         // ROON
     {6, "video"},        // VIDEO
     {7, "exit"},         // EXIT
     {8, "play"},         // PLAY

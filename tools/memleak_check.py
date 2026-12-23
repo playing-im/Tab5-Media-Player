@@ -314,33 +314,52 @@ def scenario_tabs(harness: Harness, args: argparse.Namespace) -> list[str]:
     return check_series("tabs", rows, args)
 
 
+def switch_member(harness: Harness, member: str) -> None:
+    # The avatar chooser shows Benben and Hygge as two cards; these are their
+    # centres on the 720x1280 panel used by the device soak.
+    cards = {"hygge": (380, 430), "benben": (380, 850)}
+    voice_action(harness, "avatar")
+    time.sleep(1.2)
+    card = cards[member]
+    harness.tap(card[0], card[1])
+    # The manifest and every poster are reloaded; wait for that to settle
+    # before anything is measured.
+    wait_settled(harness)
+
+
+def scenario_roon(harness: Harness, args: argparse.Namespace) -> list[str]:
+    print("\n== Benben Roon open/close cycles ==", flush=True)
+    switch_member(harness, "benben")
+    for _ in range(args.warmup):
+        run_screen_cycle(harness, "roon")
+    time.sleep(1.0)
+    print_row("baseline", sample_quiet(harness))
+    rows: list[dict[str, int]] = []
+    for cycle in range(args.cycles):
+        run_screen_cycle(harness, "roon")
+        time.sleep(0.8)
+        mem = sample_quiet(harness)
+        rows.append(mem)
+        print_row(f"cycle-{cycle + 1}", mem)
+    switch_member(harness, "hygge")
+    return check_series("roon", rows, args)
+
+
 def scenario_member(harness: Harness, args: argparse.Namespace) -> list[str]:
     print("\n== member switch (manifest + poster reload) ==", flush=True)
-    # The avatar chooser shows Benben and Hygge as two cards; these are their
-    # centres on the 720x1280 panel.
-    hygge_card = (380, 430)
-    benben_card = (380, 850)
-
-    def switch_to(card: tuple[int, int]) -> None:
-        voice_action(harness, "avatar")
-        time.sleep(1.2)
-        harness.tap(card[0], card[1])
-        # The manifest and every poster are reloaded; wait for that to settle
-        # before anything is measured.
-        wait_settled(harness)
 
     def member_cycle() -> None:
-        switch_to(hygge_card)
-        switch_to(benben_card)
+        switch_member(harness, "hygge")
+        switch_member(harness, "benben")
 
     for _ in range(args.warmup):
         member_cycle()
-    switch_to(hygge_card)  # leave the device on Hygge
+    switch_member(harness, "hygge")  # leave the device on Hygge
     print_row("baseline", sample_quiet(harness))
     rows: list[dict[str, int]] = []
     for cycle in range(args.cycles):
         member_cycle()
-        switch_to(hygge_card)
+        switch_member(harness, "hygge")
         mem = sample_quiet(harness)
         rows.append(mem)
         print_row(f"cycle-{cycle + 1}", mem)
@@ -354,7 +373,7 @@ def main() -> int:
     parser.add_argument("--reset", action="store_true", help="reboot the board first")
     parser.add_argument(
         "--scenario",
-        choices=["idle", "screens", "planner", "tabs", "member", "all"],
+        choices=["idle", "screens", "roon", "planner", "tabs", "member", "all"],
         default="all",
     )
     parser.add_argument("--cycles", type=int, default=4)
@@ -393,6 +412,8 @@ def main() -> int:
             failures += scenario_idle(harness, args)
         if args.scenario in ("screens", "all"):
             failures += scenario_screens(harness, args)
+        if args.scenario in ("roon", "all"):
+            failures += scenario_roon(harness, args)
         if args.scenario in ("planner", "all"):
             failures += scenario_planner(harness, args)
         if args.scenario in ("tabs", "all"):

@@ -168,6 +168,9 @@ nix develop -c python3 tools/memleak_check.py \
 - `--scenario screens` cycles quote, clock, avatar chooser, music and planner
   open → dwell → exit; this exercises the screen destructors, `lv_async_call`
   retirement and the fetch tasks.
+- `--scenario roon` switches to Benben and repeats Roon open → dwell → exit,
+  covering its state/cover tasks and strict external-zone screen without
+  sending transport controls, then restores Hygge. It is included in `all`.
 - `--scenario planner` opens the planner and performs week swipes and detail
   taps, so the HTTP feed / async snapshot path runs repeatedly too.
 - The script warms caches for one pass, then samples memory after each cycle.
