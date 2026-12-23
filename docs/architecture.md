@@ -810,7 +810,15 @@ story shelf directly. Tapping the avatar opens the persona popover over the avat
 itself; its header is the persona's avatar image beside their name with a
 divider below, then Quote/Clock + Portal (Hygge/Benben), Zone, Theme (sun/moon
 icon only), Settings (reuses the embedded `HomeScreen`) and Exit (avatar
-chooser, no divider above). **Zone** opens a second popover listing the live
+chooser, no divider above). The **Choose an Avatar** chooser has a top-right
+**Power off** button (power icon plus text); one tap disables the button,
+shows `Powering off...`, and calls TAB5's `bsp_power_off()` on the next LVGL
+async turn, which quiesces the audio path before asserting the board's
+power-off pulse. Under external USB power the board intentionally holds the
+rail up and `bsp_power_off()` returns `ESP_FAIL`; the button then re-enables
+and shows `Power off failed` so a later battery-powered tap still works.
+Adding the icon changes the resources partition, so device updates write both
+the app and resources partitions (the standard `idf.py flash` does). **Zone** opens a second popover listing the live
 station zones (`GET /music/zones`) with the current zone checked; choosing one
 posts its `zone_id` to `POST /music/zone`, which persists on the station only
 and updates the selection notice. That row is available for both personas; a
@@ -1074,7 +1082,11 @@ capture, and a second Hygge instance covers the Quote fallback (`nix develop
 checks both personas and both music modes: Benben's 768 px playback / 512 px
 queue mirror and Hygge's original order, including cover tap, next/previous,
 volume/exit swipes and queue selection (`nix develop -c python3
-simulator/verify_music_layout.py`).
+simulator/verify_music_layout.py`). `simulator/verify_power_button.py` checks
+the chooser's Power off text and icon separately in light and dark themes,
+verifies a tap exits through the simulator's shutdown path, and uses
+`SIMULATOR_POWER_OFF_FAIL_ONCE=1` to check the failure notice/re-enabled retry
+(`nix develop -c python3 simulator/verify_power_button.py`).
 `esp_sr/check_commands.py` guards the phrase-id →
 action table against `commands_en.txt`, including ID 5's ROON mapping and the
 retirement of the old spoken HIFI phrase.

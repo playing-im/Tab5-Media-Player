@@ -30,6 +30,9 @@ MediaTopBar media_top_bar_build(lv_obj_t *bar, const char *title, std::function<
 /* Goes at the bar's right end; fit the title again after adding one. */
 lv_obj_t *media_top_bar_text_button(lv_obj_t *bar, const char *text, std::function<void()> on_click,
                                     lv_obj_t **label = nullptr);
+lv_obj_t *media_top_bar_icon_text_button(
+    lv_obj_t *bar, const lv_font_t *icon_font, const char *icon, const char *text,
+    std::function<void(lv_obj_t *button, lv_obj_t *label)> on_click);
 /* Shortens the title to the room the bar's other items leave it. */
 void media_top_bar_fit_title(lv_obj_t *bar, lv_obj_t *title);
 

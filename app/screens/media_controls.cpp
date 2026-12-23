@@ -130,6 +130,39 @@ lv_obj_t *media_top_bar_text_button(lv_obj_t *bar, const char *text, std::functi
     return button;
 }
 
+lv_obj_t *media_top_bar_icon_text_button(
+    lv_obj_t *bar, const lv_font_t *icon_font, const char *icon, const char *text,
+    std::function<void(lv_obj_t *button, lv_obj_t *label)> on_click) {
+    lv_obj_t *button = lv_button_create(bar, LV_BUTTON_STYLE_PLAIN);
+    lv_obj_set_size(button, LV_SIZE_CONTENT, kTopBarIconButton);
+    lv_obj_set_style_pad_hor(button, 16, 0);
+    lv_obj_set_style_pad_column(button, 10, 0);
+    lv_obj_set_style_radius(button, 16, 0);
+    lv_obj_set_style_bg_color(button, lv_color_white(), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(button, LV_OPA_20, LV_STATE_PRESSED);
+    lv_obj_set_style_text_color(button, lv_color_hex(0x808080), LV_STATE_DISABLED);
+    lv_obj_set_flex_flow(button, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(button, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_ext_click_area(button, 8);
+
+    lv_obj_t *icon_label = lv_label_create(button);
+    lv_obj_set_style_text_font(icon_label, icon_font, 0);
+    lv_obj_set_clickable(icon_label, false);
+    lv_label_set_text(icon_label, icon);
+
+    lv_obj_t *text_label = lv_label_create(button);
+    lv_obj_set_font_role(text_label, LV_WIDGETS_FONT_BODY);
+    lv_obj_set_clickable(text_label, false);
+    lv_label_set_text(text_label, text);
+
+    lv_obj_add_event_fn(button, LV_EVENT_CLICKED,
+                        [button, text_label, on_click](lv_event_t *) {
+        lv_obj_add_state(button, LV_STATE_DISABLED);
+        on_click(button, text_label);
+    });
+    return button;
+}
+
 void media_top_bar_fit_title(lv_obj_t *bar, lv_obj_t *title) {
     lv_obj_t *back = lv_obj_get_parent(title);
     lv_obj_set_width(title, LV_SIZE_CONTENT);

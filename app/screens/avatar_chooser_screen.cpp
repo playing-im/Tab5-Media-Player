@@ -1,13 +1,20 @@
 /* SPDX-License-Identifier: MIT */
 #include "avatar_chooser_screen.hpp"
 
+#include "bsp.h"
+#include "esp_log.h"
 #include "media_controls.hpp"
 #include "resources.h"
 #include "screen_manager.hpp"
 #include "settings.hpp"
 #include "widgets.hpp"
 
+#include <cstdlib>
+#include <memory>
+
 namespace {
+
+constexpr const char *kTAG = "avatar_chooser";
 
 struct Palette {
     uint32_t bg, card, text, muted, accent;
@@ -37,8 +44,37 @@ void AvatarChooserScreen::build() {
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(bar, 0, 0);
     lv_obj_set_style_pad_all(bar, 0, 0);
-    media_top_bar_build(bar, "Choose an Avatar",
-                        [] { screen_manager.pop(); }, nullptr);
+    const MediaTopBar top = media_top_bar_build(bar, "Choose an Avatar",
+                                                [] { screen_manager.pop(); }, nullptr);
+    std::weak_ptr<AvatarChooserScreen> weak =
+        std::static_pointer_cast<AvatarChooserScreen>(shared_from_this());
+    media_top_bar_icon_text_button(
+        bar, &icon_36, TABLER_POWER, "Power off",
+        [weak](lv_obj_t *button, lv_obj_t *power_label) {
+            if (!weak.lock()) return;
+            ESP_LOGI(kTAG, "power off requested");
+            lv_label_set_text(power_label, "Powering off...");
+            lv_async_call([weak, button, power_label] {
+                ESP_LOGI(kTAG, "calling bsp_power_off");
+                esp_err_t err = ESP_FAIL;
+#ifndef ESP_PLATFORM
+                static bool fail_next = false;
+                const char *fail_once = std::getenv("SIMULATOR_POWER_OFF_FAIL_ONCE");
+                if (fail_once && *fail_once && !fail_next) {
+                    fail_next = true;
+                    ESP_LOGW(kTAG, "simulator: first power off fails");
+                } else
+#endif
+                {
+                    err = bsp_power_off();
+                }
+                if (err == ESP_OK || weak.expired()) return;
+                ESP_LOGE(kTAG, "power off failed: %s", esp_err_to_name(err));
+                lv_label_set_text(power_label, "Power off failed");
+                lv_obj_remove_state(button, LV_STATE_DISABLED);
+            });
+        });
+    media_top_bar_fit_title(bar, top.title);
 
     lv_obj_t *body = lv_container_create(root_);
     lv_obj_set_width(body, LV_PCT(100));
