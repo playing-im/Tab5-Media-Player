@@ -65,7 +65,7 @@ def poster_patch_rgb(path: Path) -> tuple[float, float, float]:
     raw = subprocess.check_output(
         [
             "ffmpeg", "-v", "error", "-i", str(path),
-            "-vf", "crop=80:80:300:500,format=rgb24",
+            "-vf", "crop=80:80:100:200,format=rgb24",
             "-frames:v", "1", "-f", "rawvideo", "-",
         ]
     )
@@ -199,10 +199,18 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             random_loading = out / "quote_08_random_loading.jpg"
             harness.capture(str(random_loading))
             assert amber_dash_pixels(random_loading) == 0, "dash floated over random loading"
+            loading_patch = poster_patch_rgb(random_loading)
             time.sleep(4.0)
             random_poster = out / "quote_09_random_poster.jpg"
             harness.capture(str(random_poster))
             assert amber_dash_pixels(random_poster) > 10, "random poster author dash missing"
+            assert max(
+                abs(a - b)
+                for a, b in zip(loading_patch, poster_patch_rgb(random_poster))
+            ) > 20, (
+                "loading surface still shows the previous poster",
+                loading_patch,
+            )
 
             # Tapping to prepare narration shows the full-width amber
             # progress bar flush with the bottom edge while the host writes

@@ -204,7 +204,9 @@ void HyggeQuoteScreen::build() {
 
     // writing.im V4 stands in while the real quote poster is on its way.
     // The same caption is kept, but the static loading card is gone.
-    loader_ = writing_loader_create(root_, p.bg, p.muted, false);
+    // Keep the loading surface opaque (so the previous poster is not shown),
+    // while the loader's own frame has no tile: only the large icon + caption.
+    loader_ = writing_loader_create(root_, p.bg, p.muted, true);
     writing_loader_set_caption(loader_, "Loading Quote ...");
     lv_obj_set_floating(loader_.root, true);
     lv_obj_align(loader_.root, LV_ALIGN_CENTER, 0, 0);

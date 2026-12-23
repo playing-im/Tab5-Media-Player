@@ -976,10 +976,12 @@ V4 Ink Fill replaces the old static loading card: five bands fill the nib on a
 waits in PSRAM until that whole cycle has played; a slow poster appears as soon
 as both conditions hold, never before. `WritingLoader` rasterises one reusable
 240×240 RGB565A8 frame in PSRAM at 20 fps rather than adding a PNG sequence to
-the nearly-full resources partition. Its background is transparent: there is
-no dark tile, only the nib, filling ink bands, breather hole and ripples over
-the screen (or the previous poster during a day change). Success, errors, day
-changes and exit stop its timer, and screen destruction frees the frame. The host renders the walkingweekend quote in
+the nearly-full resources partition. The animation frame has no dark tile:
+only the nib, filling ink bands, breather hole and ripples are drawn. While
+loading, the full-screen loader covers the previous poster with the theme
+background so only that icon and the `Loading Quote ...` caption are visible;
+success, errors, day changes and exit stop its timer, and screen destruction
+frees the frame. The host renders the walkingweekend quote in
 Hygge's Handlee personality face (regular weight, no date) over a full-bleed
 photo with a dynamic, semi-transparent dark bottom panel shared by both
 themes; the author stays right-aligned on the last quote line when that line
