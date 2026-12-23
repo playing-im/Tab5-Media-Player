@@ -1440,6 +1440,41 @@ void HyggeShelfScreen::select_member(const std::string &member) {
     start_loading();
 }
 
+static lv_obj_t *persona_divider_create(lv_obj_t *parent, bool dashed) {
+    lv_obj_t *line = lv_obj_create(parent);
+    lv_obj_remove_style_all(line);
+    lv_obj_set_size(line, LV_PCT(100), 1);
+    lv_obj_set_style_margin_ver(line, 8, 0);
+    lv_obj_set_style_pad_hor(line, 24, 0);
+    lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(
+        line,
+        dashed ? LV_FLEX_ALIGN_SPACE_BETWEEN : LV_FLEX_ALIGN_START,
+        LV_FLEX_ALIGN_CENTER,
+        LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_scrollable(line, false);
+    lv_obj_set_clickable(line, false);
+    if (!dashed) {
+        lv_obj_t *solid = lv_obj_create(line);
+        lv_obj_remove_style_all(solid);
+        lv_obj_set_height(solid, 1);
+        lv_obj_set_flex_grow(solid, 1);
+        lv_obj_set_style_bg_color(solid, lv_color_hex(0x808080), 0);
+        lv_obj_set_style_bg_opa(solid, LV_OPA_40, 0);
+        lv_obj_set_clickable(solid, false);
+        return line;
+    }
+    for (int i = 0; i < 44; i++) {
+        lv_obj_t *dash = lv_obj_create(line);
+        lv_obj_remove_style_all(dash);
+        lv_obj_set_size(dash, 4, 1);
+        lv_obj_set_style_bg_color(dash, lv_color_hex(0x808080), 0);
+        lv_obj_set_style_bg_opa(dash, LV_OPA_40, 0);
+        lv_obj_set_clickable(dash, false);
+    }
+    return line;
+}
+
 void HyggeShelfScreen::open_persona_menu() {
     const Palette &p = palette();
     std::weak_ptr<HyggeShelfScreen> weak = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
@@ -1474,24 +1509,8 @@ void HyggeShelfScreen::open_persona_menu() {
     lv_label_set_text(heading, benben_member ? "Benben" : "Hygge");
     lv_obj_set_style_text_font(heading, body_font(), 0);
     lv_obj_set_style_text_color(heading, lv_color_hex(p.text), 0);
-    lv_obj_t *divider = lv_obj_create(pop);
-    lv_obj_remove_style_all(divider);
-    lv_obj_set_size(divider, LV_PCT(100), 1);
-    lv_obj_set_style_margin_ver(divider, 8, 0);
-    lv_obj_set_style_pad_hor(divider, 24, 0);
-    lv_obj_set_flex_flow(divider, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(divider, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(divider, false);
-    lv_obj_set_clickable(divider, false);
-    for (int i = 0; i < 44; i++) {
-        lv_obj_t *dash = lv_obj_create(divider);
-        lv_obj_remove_style_all(dash);
-        lv_obj_set_size(dash, 4, 1);
-        lv_obj_set_style_bg_color(dash, lv_color_hex(0x808080), 0);
-        lv_obj_set_style_bg_opa(dash, LV_OPA_40, 0);
-        lv_obj_set_clickable(dash, false);
-    }
+    // Avatar header sits above a solid rule; the Portal→Zone break is dashed.
+    persona_divider_create(pop, false);
     auto style_row = [&p](lv_obj_t *row) {
         for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
             lv_obj_set_style_text_color(lv_obj_get_child(row, i), lv_color_hex(p.text), 0);
@@ -1525,7 +1544,7 @@ void HyggeShelfScreen::open_persona_menu() {
         });
     }
     style_row(row);
-    lv_popover_separator_create(pop);
+    persona_divider_create(pop, true);
     // Both personas can pick the external Roon zone for Tab5.
     row = lv_popover_row_create(pop, TABLER_CAST, &icon_36, "Zone",
                                 [weak](lv_event_t *) {

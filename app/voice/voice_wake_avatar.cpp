@@ -52,6 +52,9 @@ void VoiceWakeAvatar::create(lv_obj_t *parent) {
     lv_obj_set_clickable(image_, false);
     lv_obj_center(image_);
     refresh_theme(false, false);
+    // Start from the engine's current miss count: a fresh screen (Portal,
+    // Planner, Music…) must not replay an old failed command as its border.
+    last_miss_count_ = voice_engine_status().miss_count;
 
     timer_ = lv_timer_create(timer_cb, kWakeBlinkMs, this);
 }
@@ -68,6 +71,7 @@ void VoiceWakeAvatar::destroy() {
     blink_on_ = false;
     miss_active_ = false;
     miss_blink_on_ = false;
+    last_miss_count_ = 0;
 }
 
 void VoiceWakeAvatar::refresh_theme(bool dark, bool benben) {
