@@ -985,8 +985,11 @@ leaves more than half its width free, otherwise it wraps to a new line. An
 amber icon slot before the author is left blank in the poster and reported by
 `/quote/layout` (`slot` x/y/w/h); the Tab5 draws an amber dash there while
 idle and replaces it with an amber speaker icon while narration is active.
-The Tab5 streams the body straight into a PSRAM frame buffer (`http_get_binary`,
-no large internal-heap copy). There is no on-screen back button: swipe right
+The amber dash / speaker indicator is hidden whenever the writing loader is
+actually on screen, including the deferred reveal of a fast or cached poster;
+error messages without a poster also clear the old slot so a stale dash cannot
+float over the animation or error card. The Tab5 streams the body straight
+into a PSRAM frame buffer (`http_get_binary`, no large internal-heap copy). There is no on-screen back button: swipe right
 advances a day, swipe left goes back, and swipe down exits to the shelf's
 videos tab. Tapping the poster toggles spoken narration: mirroring P4X Hygge,
 the host composes a five-segment reading once a day through the shared LLM

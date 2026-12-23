@@ -324,7 +324,11 @@ void HyggeQuoteScreen::finish_voice(bool ok) {
 
 void HyggeQuoteScreen::update_voice_indicator() {
     if (!dash_ || !voice_icon_) return;
-    if (!have_layout_) {
+    // present_image() raises these over the full-screen loader. Hide them
+    // whenever the loader is actually visible (including a fast/cached poster
+    // deferred on reveal_timer_ after loading_ has cleared), so the old author
+    // dash/voice glyph cannot float above the loading animation.
+    if (!have_layout_ || loading_.load() || loader_.active) {
         lv_obj_set_hidden(dash_, true);
         lv_obj_set_hidden(voice_icon_, true);
         return;
@@ -370,6 +374,7 @@ void HyggeQuoteScreen::fetch(int offset) {
     const uint32_t gen = generation_.fetch_add(1) + 1;
     loading_ = true;
     lv_obj_set_hidden(message_, true);
+    update_voice_indicator();
     writing_loader_set_active(loader_, true);
     const std::string theme = settings_shelf_dark() ? "dark" : "light";
     log_mem("fetch start", offset, theme.c_str());
@@ -567,8 +572,13 @@ void HyggeQuoteScreen::present_image(const std::shared_ptr<QuoteImage> &image, c
 
 void HyggeQuoteScreen::set_message(const char *message) {
     // An offline-cache notice may sit beside the finishing animation; the
-    // deferred present_image hides it with the poster. Errors stop the loader.
-    if (!pending_image_) writing_loader_set_active(loader_, false);
+    // deferred present_image hides it with the poster. Errors stop the loader
+    // and discard the previous poster's slot so stale indicators stay hidden.
+    if (!pending_image_) {
+        writing_loader_set_active(loader_, false);
+        have_layout_ = false;
+        update_voice_indicator();
+    }
     lv_label_set_text(message_, message);
     lv_obj_set_hidden(message_, false);
     lv_obj_move_foreground(message_);

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
@@ -21,6 +22,25 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "esp-devkit" / "tools" / "harness"))
 from harness import Harness, HarnessError, SimLink  # noqa: E402
 from verify_roon import MockStation, build_simulator  # noqa: E402
+
+
+def amber_dash_pixels(path: Path) -> int:
+    """Count the quote footer's amber dash in the raw portrait capture."""
+    raw = subprocess.check_output(
+        [
+            "ffmpeg", "-v", "error", "-i", str(path),
+            # The whole author slot: catches both the footer dash and the
+            # identically coloured voice glyph if either floats over a loader.
+            "-vf", "crop=32:32:20:1228,format=rgb24",
+            "-frames:v", "1", "-f", "rawvideo", "-",
+        ]
+    )
+    count = 0
+    for offset in range(0, len(raw), 3):
+        r, g, b = raw[offset], raw[offset + 1], raw[offset + 2]
+        if r > 180 and 120 < g < 220 and b < 100:
+            count += 1
+    return count
 
 
 def verify(sim: Path, out: Path, show_log: bool) -> None:
@@ -57,6 +77,45 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
                 hashes.append(path.stat().st_size)
                 print(f"captured {path}", flush=True)
             assert len(set(hashes[:4])) >= 3, f"loading frames did not change: {hashes}"
+
+            # A visible poster raises the amber author dash above the loader.
+            # Swiping to another day must hide it while the next quote loads —
+            # otherwise the old yellow dash floats over the animation.
+            poster_amber = amber_dash_pixels(out / "quote_04_poster.jpg")
+            assert poster_amber > 10, f"poster author dash missing (amber={poster_amber})"
+            harness.down(360, 380)
+            time.sleep(0.08)
+            for x in (460, 560, 660):
+                harness.move(360, 1280 - x)
+                time.sleep(0.06)
+            harness.up()
+            time.sleep(0.8)
+            next_loading = out / "quote_05_next_day_loading.jpg"
+            harness.capture(str(next_loading))
+            loading_amber = amber_dash_pixels(next_loading)
+            assert loading_amber == 0, (
+                f"old author dash floats over next-day loader (amber={loading_amber})"
+            )
+
+            # Fast response returns while the loader is still in its 4.4 s
+            # entrance and the poster is deferred on reveal_timer_. Tapping
+            # during this window must not raise the old dash or voice icon.
+            station.quote_delay = 0.5
+            harness.down(360, 380)
+            time.sleep(0.08)
+            for x in (460, 560, 660):
+                harness.move(360, 1280 - x)
+                time.sleep(0.06)
+            harness.up()
+            time.sleep(1.0)
+            harness.tap(360, 640)
+            time.sleep(0.4)
+            deferred = out / "quote_05b_deferred_reveal_tap.jpg"
+            harness.capture(str(deferred))
+            deferred_amber = amber_dash_pixels(deferred)
+            assert deferred_amber == 0, (
+                f"stale indicator returned during deferred reveal (amber={deferred_amber})"
+            )
             harness.cmd("voicecmd exit")
             time.sleep(1.0)
             harness.capture(str(out / "quote_05_back.jpg"))
