@@ -48,6 +48,7 @@ private:
     static void voice_task(void *arg);
     void fetch(int offset);
     void apply_image(std::shared_ptr<QuoteImage> image, const SlotLayout &layout);
+    void present_image(const std::shared_ptr<QuoteImage> &image, const SlotLayout &layout);
     void apply_slot(const SlotLayout &layout);
     void update_voice_indicator();
     void change_day(int delta);
@@ -61,6 +62,10 @@ private:
     lv_obj_t *message_ = nullptr;
     lv_image_dsc_t dsc_ = {};
     std::shared_ptr<QuoteImage> image_owner_;
+    std::shared_ptr<QuoteImage> pending_image_;
+    SlotLayout pending_layout_ = {};
+    lv_timer_t *reveal_timer_ = nullptr;
+    uint32_t loading_started_ms_ = 0;
     std::atomic<uint32_t> generation_{ 0 };
     std::atomic<bool> loading_{ false };
     std::atomic<uint32_t> voice_generation_{ 0 };

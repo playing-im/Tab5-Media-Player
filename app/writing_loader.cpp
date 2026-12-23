@@ -21,7 +21,7 @@ constexpr size_t kPixels = kSize * kSize;
 constexpr size_t kColorBytes = kPixels * 2;
 constexpr size_t kDataBytes = kColorBytes + kPixels;
 constexpr uint32_t kFrameMs = 50;  // 20 fps is fluent for this slow 4.4 s cycle.
-constexpr uint32_t kCycleMs = 4400;
+constexpr uint32_t kCycleMs = WRITING_LOADER_CYCLE_MS;
 
 struct Rgb {
     float r, g, b;

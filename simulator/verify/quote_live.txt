@@ -9,7 +9,7 @@ wait 250
 capture quote_live_01_early.jpg
 wait 500
 capture quote_live_02_waiting.jpg
-settle 6000
+wait 6000
 capture quote_live_03_poster.jpg
 voicecmd exit
 wait 1200

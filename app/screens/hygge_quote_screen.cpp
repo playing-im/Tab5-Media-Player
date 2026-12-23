@@ -82,6 +82,11 @@ void free_quote(uint8_t *data) {
 HyggeQuoteScreen::QuoteImage::~QuoteImage() { free_quote(data); }
 
 HyggeQuoteScreen::~HyggeQuoteScreen() {
+    if (reveal_timer_) {
+        lv_timer_delete(reveal_timer_);
+        reveal_timer_ = nullptr;
+    }
+    pending_image_.reset();
     writing_loader_destroy(loader_);
 }
 
@@ -187,6 +192,11 @@ void HyggeQuoteScreen::onEnter() {
 void HyggeQuoteScreen::onExit() {
     generation_.fetch_add(1);
     loading_ = false;
+    if (reveal_timer_) {
+        lv_timer_delete(reveal_timer_);
+        reveal_timer_ = nullptr;
+    }
+    pending_image_.reset();
     writing_loader_set_active(loader_, false);
     if (retry_timer_) {
         lv_timer_delete(retry_timer_);
@@ -351,6 +361,12 @@ void HyggeQuoteScreen::fetch(int offset) {
         lv_timer_delete(retry_timer_);
         retry_timer_ = nullptr;
     }
+    if (reveal_timer_) {
+        lv_timer_delete(reveal_timer_);
+        reveal_timer_ = nullptr;
+    }
+    pending_image_.reset();
+    loading_started_ms_ = lv_tick_get();
     const uint32_t gen = generation_.fetch_add(1) + 1;
     loading_ = true;
     lv_obj_set_hidden(message_, true);
@@ -369,7 +385,6 @@ void HyggeQuoteScreen::fetch(int offset) {
     if (created != pdPASS) {
         delete context;
         loading_ = false;
-        writing_loader_set_active(loader_, false);
         log_mem("fetch task create failed", offset, theme.c_str());
         // Task creation can fail transiently when the internal heap is tight.
         // Show the prefetched copy of today's quote if we have one.
@@ -489,7 +504,8 @@ void HyggeQuoteScreen::fetch_task(void *arg) {
         lv_async_call([weak, image, layout, gen] {
             if (auto self = weak.lock(); self && self->generation_.load() == gen) {
                 self->loading_ = false;
-                writing_loader_set_active(self->loader_, false);
+                // apply_image may hold a fast poster until V4 has completed;
+                // present_image / set_message owns the loader's eventual stop.
                 if (image) self->apply_image(image, layout);
                 else self->set_message("No quote for this day");
             }
@@ -505,6 +521,31 @@ void HyggeQuoteScreen::fetch_task(void *arg) {
 }
 
 void HyggeQuoteScreen::apply_image(std::shared_ptr<QuoteImage> image, const SlotLayout &layout) {
+    const uint32_t elapsed = lv_tick_get() - loading_started_ms_;
+    if (elapsed < WRITING_LOADER_CYCLE_MS) {
+        // The poster is ready before V4 is. Keep it in PSRAM behind the last
+        // animation frames instead of cutting Ink Fill off on a cache hit.
+        writing_loader_set_active(loader_, true);
+        pending_image_ = std::move(image);
+        pending_layout_ = layout;
+        if (reveal_timer_) lv_timer_delete(reveal_timer_);
+        reveal_timer_ = lv_timer_create([](lv_timer_t *timer) {
+            auto *self = static_cast<HyggeQuoteScreen *>(lv_timer_get_user_data(timer));
+            self->reveal_timer_ = nullptr;
+            if (!self->pending_image_) return;
+            auto pending = std::move(self->pending_image_);
+            const SlotLayout pending_layout = self->pending_layout_;
+            self->pending_layout_ = {};
+            self->present_image(pending, pending_layout);
+        }, WRITING_LOADER_CYCLE_MS - elapsed, this);
+        lv_timer_set_repeat_count(reveal_timer_, 1);
+        return;
+    }
+    // A slow fetch has already given V4 its whole cycle: show it at once.
+    present_image(image, layout);
+}
+
+void HyggeQuoteScreen::present_image(const std::shared_ptr<QuoteImage> &image, const SlotLayout &layout) {
     fetch_retries_ = 0;
     writing_loader_set_active(loader_, false);
     dsc_ = {};
@@ -525,7 +566,9 @@ void HyggeQuoteScreen::apply_image(std::shared_ptr<QuoteImage> image, const Slot
 }
 
 void HyggeQuoteScreen::set_message(const char *message) {
-    writing_loader_set_active(loader_, false);
+    // An offline-cache notice may sit beside the finishing animation; the
+    // deferred present_image hides it with the poster. Errors stop the loader.
+    if (!pending_image_) writing_loader_set_active(loader_, false);
     lv_label_set_text(message_, message);
     lv_obj_set_hidden(message_, false);
     lv_obj_move_foreground(message_);

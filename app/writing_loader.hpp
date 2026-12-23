@@ -5,6 +5,10 @@
 
 #include <cstdint>
 
+// One complete fill → pulse/ripple → drain entrance. A fast poster may not
+// cut this short; a slow poster simply arrives after it.
+inline constexpr uint32_t WRITING_LOADER_CYCLE_MS = 4400;
+
 // writing.im V4, Ink Fill: the favicon's nib fills from its tip in five
 // staggered colour bands, the breather hole pulses, then three fine ripples
 // fade out. One reusable 120×120 RGB565A8 image is rasterised in PSRAM; no

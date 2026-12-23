@@ -60,6 +60,26 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             harness.cmd("voicecmd exit")
             time.sleep(1.0)
             harness.capture(str(out / "quote_05_back.jpg"))
+
+            # A fast response must NOT cut the entrance short: at 1 s V4 is
+            # still on screen; the poster appears only after its 4.4 s cycle.
+            station.quote_delay = 0.5
+            harness.cmd("voicecmd quote")
+            time.sleep(1.0)
+            fast_wait = out / "quote_06_fast_still_loading.jpg"
+            harness.capture(str(fast_wait))
+            time.sleep(3.8)
+            fast_poster = out / "quote_07_fast_after_full_cycle.jpg"
+            harness.capture(str(fast_poster))
+            poster_size = (out / "quote_04_poster.jpg").stat().st_size
+            assert fast_wait.stat().st_size != poster_size, "fast poster cut V4 off at 1 s"
+            assert fast_poster.stat().st_size == poster_size, (
+                "poster did not appear after V4 completed",
+                fast_poster.stat().st_size,
+                poster_size,
+            )
+            harness.cmd("voicecmd exit")
+            time.sleep(1.0)
             print(f"PASS: V4 loading frames + poster + exit; capture sizes={hashes}", flush=True)
         finally:
             harness.quit()
