@@ -230,6 +230,14 @@ backlight goes straight to 0 — there is no Dim stage. LVGL inactivity is the
 idle clock, and `eco_screen::activity()` resets it for programmatic changes.
 Wake restores the saved brightness over 300 ms.
 
+**Screen-off is night-only (after 21:00 local time, Shanghai).** `tick()` asks
+`app/eco_night.hpp` before letting the timeout fire: before 21:00 an idle panel
+stays lit and the suppression is logged once (`screen off suppressed before
+21:00`). If the clock is not valid yet (the station never supplied the time),
+the previous behavior is kept so an un-networked panel still sleeps on idle
+instead of staying lit forever. `tools/tests/eco_night_test.cpp` covers the
+gate (noon/20:xx suppressed, 21:xx allowed, unknown clock allowed).
+
 The wake overlay lives on the active LVGL display's top layer, not the default
 display: during a Live Stream the main shelf is hidden and the stream overlay
 is a separate display. The overlay consumes the waking contact until release
@@ -795,9 +803,16 @@ The shelf toolbar keeps only the three media tabs on the left and one 56×56
 square avatar button on the right (same height/top and bottom alignment as the
 tabs). Tapping the avatar opens the persona popover over the avatar itself; its
 header is the persona's avatar image beside their name with a divider below,
-then Quote + Music + Planner (Hygge) or Roon + Clock + Planner (Benben), Theme
-(sun/moon icon only), Settings (reuses the embedded `HomeScreen`) and Exit
-(avatar chooser, no divider above). Source ownership is exclusive: voice
+then Quote + Music + Planner (Hygge) or Roon + Roon Zone + Clock + Planner
+(Benben), Theme (sun/moon icon only), Settings (reuses the embedded
+`HomeScreen`) and Exit (avatar chooser, no divider above). Benben's **Roon
+Zone** row opens a second popover listing the live station zones
+(`GET /music/zones`) with the current zone checked; choosing one posts its
+`zone_id` to `POST /music/zone`, which persists on the station only and
+updates the selection notice. A missing or duplicate zone is shown as an
+error inside the picker and never selects a fallback. Tab5's voice commands
+and labels are English; Stack-chan's are Chinese, and the two platforms are
+distinguished by that language split. Source ownership is exclusive: voice
 `roon`/`hifi` is rejected for Hygge and voice `music`/`listening` is rejected
 for Benben before navigation, so a rejected command cannot close the current
 screen or start the other persona's timetable. The spoken English phrase is
@@ -878,10 +893,12 @@ constructs every state request and control with `mode=roon` and accepts only
 `source=roon` (plus `source=none` for pairing/zone errors). A listening or
 schedule response is rejected rather than borrowed. Its playback metadata is
 `target=external`, `engine=roon`: the screen is a cover/queue/remote for the
-pinned external zone. It never opens `/music/audio`, never applies the zone
+selected external zone. It never opens `/music/audio`, never applies the zone
 volume to the Tab5 DAC and has no local AirPlay integration. Roon state and
 controls therefore cannot fall back to listening.im, and exiting leaves the
-external zone playing.
+external zone playing. The selected zone's label appears transiently
+(about three seconds) on entry in the existing centred message slot; it is
+not a persistent source header and the original layout/palette is unchanged.
 The chosen member and theme persist in NVS (`settings_shelf_benben`,
 `settings_shelf_dark`); member identity also drives the shelf accent (Benben
 sky blue, Hygge amber).

@@ -11,3 +11,9 @@ c++ -std=c++17 -Wall -Wextra -Werror \
     "$ROOT/app/live/live_stream_protocol.cpp" \
     -o "$OUT"
 "$OUT"
+
+c++ -std=c++17 -Wall -Wextra -Werror \
+    -I"$ROOT/app" \
+    "$HERE/eco_night_test.cpp" \
+    -o "${OUT}-eco-night"
+"${OUT}-eco-night"

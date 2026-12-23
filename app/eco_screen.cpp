@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 #include "eco_screen.hpp"
 
+#include "eco_night.hpp"
 #include "settings.hpp"
 #include "bsp.h"
+
+#include <ctime>
 
 #include "esp_timer.h"
 #include "esp_log.h"
@@ -24,6 +27,17 @@ bool screen_off_ = false;
 bool fading_ = false;
 uint32_t fade_start_ms_ = 0;
 bool keep_awake_ = false;
+bool night_suppressed_logged_ = false;
+
+// Only after 21:00 local time is the idle timeout allowed to switch the
+// panel off (eco_night.hpp). With no valid clock the old behavior stays.
+bool night_now() {
+    const time_t now = time(nullptr);
+    if (now < 1700000000L) return true;
+    struct tm tm_now = {};
+    localtime_r(&now, &tm_now);
+    return night_allowed(now, tm_now.tm_hour);
+}
 
 inline uint8_t wake_brightness(uint32_t elapsed_ms, uint32_t fade_ms, uint8_t full) {
     if (fade_ms == 0 || elapsed_ms >= fade_ms) return full;
@@ -84,6 +98,9 @@ void fade_tick() {
 }  // namespace
 
 void init(lv_display_t *display) {
+    // The night gate reads local time in Shanghai, like the clock screen.
+    setenv("TZ", "CST-8", 1);
+    tzset();
     main_display_ = display;
     s_display = display;
     timeout_ms_ = settings_screen_timeout_s() * 1000u;
@@ -111,7 +128,20 @@ void tick() {
     fade_tick();
     if (screen_off_ || keep_awake_ || timeout_ms_ == 0) return;
     const uint32_t inactive_ms = s_display ? lv_display_get_inactive_time(s_display) : 0;
-    if (inactive_ms >= timeout_ms_) off();
+    if (inactive_ms < timeout_ms_) {
+        night_suppressed_logged_ = false;
+        return;
+    }
+    if (!night_now()) {
+        if (!night_suppressed_logged_) {
+            night_suppressed_logged_ = true;
+            ESP_LOGI(kEcoTag, "screen off suppressed before 21:00 (inactive %u ms)",
+                     (unsigned)inactive_ms);
+        }
+        return;
+    }
+    night_suppressed_logged_ = false;
+    off();
 }
 
 void activity() {
