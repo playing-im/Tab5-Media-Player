@@ -795,11 +795,16 @@ The shelf toolbar keeps only the three media tabs on the left and one 56×56
 square avatar button on the right (same height/top and bottom alignment as the
 tabs). Tapping the avatar opens the persona popover over the avatar itself; its
 header is the persona's avatar image beside their name with a divider below,
-then Quote + Music (Hygge) or Clock (Benben), Theme (sun/moon icon only),
-Settings (reuses the embedded `HomeScreen`) and Exit (avatar chooser, no
-divider above).
+then Quote + Music + Planner (Hygge) or Roon + Clock + Planner (Benben), Theme
+(sun/moon icon only), Settings (reuses the embedded `HomeScreen`) and Exit
+(avatar chooser, no divider above). Source ownership is exclusive: voice
+`roon`/`hifi` is rejected for Hygge and voice `music`/`listening` is rejected
+for Benben before navigation, so a rejected command cannot close the current
+screen or start the other persona's timetable. The spoken English phrase is
+`ROON`; `hifi` is only an internal compatibility action input, and the
+canonical action and station mode are `roon`.
 
-### Hygge music mode
+### Hygge music mode and Benben Roon mode
 
 The Hygge persona's **Music** row pushes `MusicScreen` (no idle takeover in
 v1). The screen is a two-pane 1280×720 surface. While entering Music mode (until the first state and its cover have landed)
@@ -817,8 +822,8 @@ The light theme follows the stone scale app-wide: in Music the left pane is
 stone-300 with white playlist cards and stone-300 number tiles, and the right
 pane is white with a stone-300 progress track; other light screens use a
 stone-300 page background so white cards stay distinct (stone-900/600 text). The shelf-embedded Settings screen's top-left back label
-reads "Settings". The left 512 px pane is the
-opaque `queue` playlist (no header row): scrollable track cards (rounded number tile `01`, `02`, … + title + artist),
+reads "Settings". The left 512 px pane starts with the source/zone label,
+then the opaque `queue` playlist: scrollable track cards (rounded number tile `01`, `02`, … + title + artist),
 the current `index` outlined in the selection border colour (dark grey in light mode, darker grey in dark) with its number bolded in the selection text colour (black in light mode, amber in dark); tapping a card sends `select` with its index and
 the list scrolls the active card into view. The first card starts at y=16, the same top offset as
 the right-pane cover. The 768 px right pane stacks, with
@@ -835,14 +840,18 @@ on entry. There are no transport buttons: a transparent gesture layer over
 the whole right pane mirrors P4X — tap = play/pause, swipe left/right =
 previous/next, swipe up = volumeup, swipe down = exit Music (pop back to the
 shelf/playlist page) — and tapping a playlist
-card sends `select` through `POST /music/control`. The title/artist row is split into two equal flex halves with an amber message
-label between them (centred) for station errors/loading. While the station is
-unavailable the progress track stays visible as an empty bar with `--:--`
+card sends `select` through `POST /music/control`. The title/artist row is split into two equal flex halves with an accent-coloured message
+label between them (centred) for `control_message_ || state.message`. When
+there is no track metadata the message takes the full row and wraps to two
+lines, so an unpaired bridge, a missing pinned zone and `Between tracks` stay
+visible. The source label uses an ASCII hyphen instead of a middle dot because
+the body font lacks that glyph (and the small JSON parser flattens its escape).
+While the station is unavailable the progress track stays visible as an empty bar with `--:--`
 times; the resting schedule poster also shows an empty bar with `0:00` and the
 first timetable track's duration; playlist/gesture track switching is ignored
-until a state fetch succeeds again. Three failed polls in a row leave the
-music screen and open the persona's default mode instead (Hygge: the quote,
-Benben: the clock). A 250 ms timer advances the progress bar
+until a state fetch succeeds again. Three failed polls in a row leave listening
+mode and open Hygge's quote. Roon keeps its honest error surface instead of
+falling back to another screen or source. A 250 ms timer advances the progress bar
 locally from `position`/`duration` between the 1 s state polls.
 
 State is polled by a worker task (never on the LVGL task); a control response
@@ -863,8 +872,17 @@ output, and the audio task reschedules state immediately so the new track's
 stream opens without waiting for the 1 s poll;
 `volume` is applied with `audio_output_apply_volume` and the saved volume is
 restored on exit. A `schedule` state is the portal timetable resting poster;
-its play button starts that hour's window on the local listening player. Roon
-states (AirPlay receiver engine) land in Slice C.
+its play button starts that hour's window on the local listening player.
+
+`MusicScreen::Mode::Roon` uses the same layout with Benben's blue accent, but
+constructs every state request and control with `mode=roon` and accepts only
+`source=roon` (plus `source=none` for pairing/zone errors). A listening or
+schedule response is rejected rather than borrowed. Its playback metadata is
+`target=external`, `engine=roon`: the screen is a cover/queue/remote for the
+pinned external zone. It never opens `/music/audio`, never applies the zone
+volume to the Tab5 DAC and has no local AirPlay integration. Roon state and
+controls therefore cannot fall back to listening.im, and exiting leaves the
+external zone playing.
 The chosen member and theme persist in NVS (`settings_shelf_benben`,
 `settings_shelf_dark`); member identity also drives the shelf accent (Benben
 sky blue, Hygge amber).
@@ -968,11 +986,17 @@ task consumes mono 16 kHz s16 steps (160 samples = 10 ms) and runs:
    command window (`voice_command_begin` / `feed` / `end`), re-chunked to the
    model's 512-sample chunks.
 3. **Local actions** (`voice_actions`): matched ids map to action names
-   (`clock`, `quote`, `music`, `hifi`, `video`, `exit`, `chooser`, transport
-   verbs). UI actions are marshalled to the LVGL thread and return to the
-   shelf root (`screen_manager.top()`) before opening clock/quote/music/video
-   tab/avatar chooser; `exit` pops. Transport verbs POST to the station
-   `/music/control` from a short-lived worker task (`stop` maps to `pause`).
+   (`clock`, `quote`, `music`, `roon`, `video`, `exit`, `chooser`, transport
+   verbs). ID 5 is the English phrase `ROON,RoN` and always emits canonical
+   `roon`; a legacy `hifi` action string is accepted only as an internal
+   compatibility alias, never as a spoken model phrase.
+   UI actions are marshalled to the LVGL thread and, after the persona/source
+   gate, return to the shelf root (`screen_manager.top()`) before opening
+   clock/quote/music/Roon/video tab/avatar chooser; `exit` pops. Transport
+   verbs POST to the station `/music/control` from a short-lived worker task
+   (`stop` maps to `pause`), using `mode=roon` while the Roon screen is active
+   and `mode=listening` for Hygge. Benben transport with no active Roon
+   surface is ignored rather than falling back to Hygge's timetable.
 
 The engine task **must** use an internal-RAM stack: `esp_srmodel_init()` maps
 the model partition via SPI flash with caches disabled, and IDF asserts the
@@ -991,8 +1015,13 @@ Verification hooks (`CONFIG_HARNESS`): `voice` reports mic/engine status;
 `voicecmd <action>` injects a local action; `voicepcm begin|add <b64>|run
 [listen]` replays 16 kHz mono s16le PCM through the same wake → command
 cascade without making any sound. `simulator/verify/voice_actions.txt` covers
-the UI action routing on the host simulator. `esp_sr/check_commands.py`
-guards the phrase-id → action table against `commands_en.txt`.
+the UI action routing on the host simulator. `simulator/verify_roon.py` builds
+the simulator, points it at a loopback mock station and asserts menu/voice
+routing, source rejection, blank queues, pairing/zone errors and zero local
+Roon audio while saving captures (`nix develop -c python3
+simulator/verify_roon.py`). `esp_sr/check_commands.py` guards the phrase-id →
+action table against `commands_en.txt`, including ID 5's ROON mapping and the
+retirement of the old spoken HIFI phrase.
 
 Flash layout (`esp32p4/partitions.csv`): factory 4.5 MB at `0x20000`,
 resources 7 MB at `0x4a0000`, model 3 MB at `0xba0000`. The IDF build invokes

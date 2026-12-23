@@ -3,8 +3,8 @@
 
 // Local action routing for Tab5 voice commands (and the simulator/harness
 // injection command `voicecmd <action>`). Actions are strings produced by the
-// ESP-SR command table, e.g. "clock", "quote", "music", "video", "exit",
-// "playpause", "next", "volumeup", "chooser".
+// ESP-SR command table, e.g. "clock", "quote", "music", "roon", "video",
+// "exit", "playpause", "next", "volumeup", "chooser".
 //
 // UI actions are marshalled onto the LVGL thread; music transport actions
 // post to the station `/music/control` from a short-lived worker task so the

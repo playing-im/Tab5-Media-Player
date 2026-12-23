@@ -22,6 +22,7 @@ public:
     void open_clock();
     void open_planner();
     void open_music();
+    void open_roon();
     void open_quote();
     void open_avatar_chooser();
     void open_video_tab();

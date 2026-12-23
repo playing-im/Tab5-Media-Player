@@ -12,6 +12,13 @@
 
 class MusicScreen : public Screen {
 public:
+    enum class Mode {
+        Listening,
+        Roon,
+    };
+
+    explicit MusicScreen(Mode mode = Mode::Listening) : mode_(mode) {}
+
     struct Track {
         std::string title;
         std::string artist;
@@ -21,6 +28,9 @@ public:
     void build() override;
     void onEnter() override;
     void onExit() override;
+
+    // Voice transport follows the surface that currently owns music controls.
+    static bool roon_active() { return active_mode_.load() == Mode::Roon; }
 
 private:
     static constexpr int kWidth = 1280;
@@ -65,6 +75,7 @@ private:
         std::weak_ptr<MusicScreen> weak;
         uint32_t generation = 0;
         uint32_t serial = 0;
+        std::string mode;
         std::string theme;
     };
 
@@ -109,8 +120,12 @@ private:
     void send_control(const char *control, int index = -1, bool silent = false);
     void update_progress();
     void set_status(const char *text);
+    void update_message(const std::string &message);
     void fallback_to_default();
     void update_loader();
+    const char *mode_name() const { return mode_ == Mode::Roon ? "roon" : "listening"; }
+    bool roon_mode() const { return mode_ == Mode::Roon; }
+    bool can_control() const;
 
     lv_obj_t *list_panel_ = nullptr;
     lv_obj_t *list_ = nullptr;
@@ -119,6 +134,7 @@ private:
     std::string shown_queue_;
     int scrolled_index_ = -2;
 
+    lv_obj_t *source_label_ = nullptr;
     lv_obj_t *cover_slot_ = nullptr;
     lv_obj_t *image_ = nullptr;
     lv_obj_t *gesture_ = nullptr;
@@ -129,6 +145,8 @@ private:
     lv_obj_t *progress_fill_ = nullptr;
     lv_obj_t *time_current_ = nullptr;
     lv_obj_t *time_duration_ = nullptr;
+    lv_obj_t *title_col_ = nullptr;
+    lv_obj_t *artist_col_ = nullptr;
     lv_obj_t *title_label_ = nullptr;
     lv_obj_t *artist_label_ = nullptr;
     lv_obj_t *message_label_ = nullptr;
@@ -138,6 +156,8 @@ private:
     std::shared_ptr<CoverImage> image_owner_;
     lv_image_dsc_t dsc_ = {};
 
+    Mode mode_ = Mode::Listening;
+    static std::atomic<Mode> active_mode_;
     State state_;
     std::string control_message_;
     bool station_ok_ = false;

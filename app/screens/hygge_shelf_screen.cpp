@@ -1452,6 +1452,11 @@ void HyggeShelfScreen::open_persona_menu() {
 
     lv_obj_t *row = nullptr;
     if (member_ == "benben") {
+        row = lv_popover_row_create(pop, TABLER_MUSIC, &icon_36, "Roon",
+                                    [weak](lv_event_t *) {
+            if (auto self = weak.lock()) self->open_roon();
+        });
+        style_row(row);
         row = lv_popover_row_create(pop, TABLER_CLOCK, &icon_36, "Clock",
                                     [weak](lv_event_t *) {
             if (auto self = weak.lock()) self->open_clock();
@@ -1535,7 +1540,21 @@ void HyggeShelfScreen::open_planner() {
 }
 
 void HyggeShelfScreen::open_music() {
-    screen_manager.push(std::make_shared<MusicScreen>());
+    if (member_ != "hygge") {
+        status_ = "Listening.im is available on Hygge";
+        rebuild_list();
+        return;
+    }
+    screen_manager.push(std::make_shared<MusicScreen>(MusicScreen::Mode::Listening));
+}
+
+void HyggeShelfScreen::open_roon() {
+    if (member_ != "benben") {
+        status_ = "Roon is available on Benben";
+        rebuild_list();
+        return;
+    }
+    screen_manager.push(std::make_shared<MusicScreen>(MusicScreen::Mode::Roon));
 }
 
 void HyggeShelfScreen::open_quote() {
