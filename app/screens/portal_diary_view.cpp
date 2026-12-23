@@ -56,14 +56,15 @@ void PortalDiaryView::build_content() {
 
     hint_label_ = portal_label(root_, "swipe to turn the page", portal_small_font(), p.muted);
     lv_obj_align(hint_label_, LV_ALIGN_BOTTOM_LEFT, 24, -16);
-    counter_label_ = portal_label(root_, "", portal_body_font(), p.muted);
-    lv_obj_align(counter_label_, LV_ALIGN_BOTTOM_RIGHT, -24, -16);
 
     progress_bg_ = portal_plain(root_);
     lv_obj_set_size(progress_bg_, LV_PCT(100), 4);
     lv_obj_align(progress_bg_, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_style_bg_color(progress_bg_, lv_color_hex(p.solid), 0);
-    lv_obj_set_style_bg_opa(progress_bg_, LV_OPA_COVER, 0);
+    // Theme-coloured progress rule: a quiet translucent rule track with the
+    // member's accent as the progress fill (same accent as the day underline
+    // and menu selection).
+    lv_obj_set_style_bg_color(progress_bg_, lv_color_hex(p.rule), 0);
+    lv_obj_set_style_bg_opa(progress_bg_, LV_OPA_50, 0);
     progress_fill_ = portal_plain(progress_bg_);
     lv_obj_set_size(progress_fill_, 0, 4);
     lv_obj_set_style_bg_color(progress_fill_, lv_color_hex(p.accent), 0);
@@ -115,14 +116,12 @@ void PortalDiaryView::show_message(const std::string &text) {
 }
 
 void PortalDiaryView::update_footer() {
+    // The shared card already carries its own "N / M" counter and WEEK badge;
+    // the UI keeps only the thin progress rule at the bottom.
     if (!meta_ || !meta_->ok || meta_->pages <= 0) {
-        lv_label_set_text(counter_label_, "");
         lv_obj_set_width(progress_fill_, 0);
         return;
     }
-    char buffer[24];
-    std::snprintf(buffer, sizeof(buffer), "%d / %d", page_index_, meta_->pages);
-    lv_label_set_text(counter_label_, buffer);
     lv_obj_set_width(progress_fill_, (page_index_ * 1280) / meta_->pages);
 }
 

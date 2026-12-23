@@ -1,20 +1,23 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 #include "portal_tab_view.hpp"
+#include "resources.h"
 
 #include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
 
-// E-A — the visitor home's Events tab as a week board: a goal strip, seven
-// day columns of three half-day bands (morning / noon / afternoon), an
-// all-day event spanning its column, the today column tinted. Data is the
-// station's /events feed (portal planning.json events + the month's goal).
+// E-A — the visitor home's Events tab as a week board matching the Planner's
+// geometry: the same 24 px side padding, 96 px gutter + 1 px rule + seven
+// equal columns, a 45 px day header row and a 675 px body with three bands
+// (morning / noon / afternoon), an all-day event spanning its column's body,
+// the today column tinted inside the grid. Data is the station's /events feed
+// (portal planning.json events). The monthly goal is not shown in the UI.
 // Read only: a tap on a cell opens the detail sheet.
 class PortalEventsView : public PortalTabView {
 public:
-    void build() override { build_view("Events"); }
+    void build() override { build_view("Events", TABLER_LIST); }
 
 protected:
     void build_content() override;
@@ -31,7 +34,7 @@ private:
     };
     struct Snapshot {
         bool ok = false;
-        std::string error, week, monday, today, goal_title, goal_summary;
+        std::string error, week, monday, today;
         int number = 0, year = 0, today_d = -1;
         std::vector<std::string> dates;
         std::vector<Cell> cells;
@@ -48,12 +51,8 @@ private:
     void rebuild_board();
     void change_week(int delta);
     void update_week_label();
-    void draw_cell(lv_obj_t *parent, const Cell *cell, int band, int height);
+    void draw_cell(lv_obj_t *parent, const Cell *cell, int height);
 
-    lv_obj_t *goal_strip_ = nullptr;
-    lv_obj_t *goal_title_ = nullptr;
-    lv_obj_t *goal_summary_ = nullptr;
-    lv_obj_t *header_row_ = nullptr;
     lv_obj_t *board_ = nullptr;
     lv_obj_t *empty_label_ = nullptr;
     lv_obj_t *day_headers_[7] = {};

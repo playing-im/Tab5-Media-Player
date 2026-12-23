@@ -22,8 +22,12 @@ public:
     explicit PlannerScreen(std::function<void()> on_avatar_click = {})
         : on_avatar_click_(std::move(on_avatar_click)) {}
 
-    /** Optional hook the Portal screen uses to mirror its tab strip. */
+    /** Optional hook the Portal screen uses to mirror its chrome state. */
     void set_on_chrome(std::function<void(bool)> callback) { on_chrome_ = std::move(callback); }
+    /** Opens the Portal section menu anchored on the bar's menu icon. */
+    void set_on_menu(std::function<void(lv_obj_t *)> callback) { on_menu_ = std::move(callback); }
+    /** Keeps the chrome alive while the Portal section menu is open. */
+    void set_chrome_held(bool held);
 
     void build() override;
     void onEnter() override;
@@ -96,6 +100,7 @@ private:
     std::string week_request_;
     std::function<void()> on_avatar_click_;
     std::function<void(bool)> on_chrome_;
+    std::function<void(lv_obj_t *)> on_menu_;
     std::atomic<uint32_t> generation_{ 0 };
     std::atomic<bool> loading_{ false };
     bool show_dates_ = false;
@@ -103,6 +108,7 @@ private:
     lv_point_t press_ = {};
     lv_timer_t *chrome_timer_ = nullptr;
     bool chrome_visible_ = false;
+    bool chrome_held_ = false;
     uint32_t chrome_until_ms_ = 0;
 
     // Last good feed, kept across screen instances: re-entering the planner

@@ -6,6 +6,7 @@
 #include "heap_info.hpp"
 #include "lvgl.hpp"
 #include "media_controls.hpp"
+#include "portal_ui.hpp"
 #include "resources.h"
 #include "screen_manager.hpp"
 #include "settings.hpp"
@@ -382,10 +383,13 @@ void PlannerScreen::build() {
         toggle_dates();
     });
 
-    // Top bar: back chevron with "Planner" left, the week arrows with the WK
-    // number centred (the same 72 px media_icon_button arrows the image
-    // viewer and the video controls draw), the avatar slot is the wake avatar
-    // overlay at the top right.
+    // Top bar: separate back chevron and Portal section-menu icon left (the
+    // current tab's glyph), the week arrows with the WK number centred (the
+    // same 72 px media_icon_button arrows the image viewer and the video
+    // controls draw), the avatar slot is the wake avatar overlay at the top
+    // right.
+    const lv_color_t arrow_color =
+        settings_shelf_dark() ? lv_color_white() : lv_color_hex(p.text);
     bar_ = lv_container_create(root_);
     lv_obj_set_size(bar_, LV_PCT(100), kTopBarHeight);
     lv_obj_set_pos(bar_, 0, 0);
@@ -397,7 +401,10 @@ void PlannerScreen::build() {
     lv_obj_set_style_pad_all(bar_, 0, 0);
     lv_obj_set_clickable(bar_, true);
     lv_obj_add_event_fn(bar_, LV_EVENT_CLICKED, [this](lv_event_t *) { show_chrome(); });
-    media_top_bar_build(bar_, "Planner", [] { screen_manager.pop(); }, nullptr);
+    portal_bar_build(bar_, TABLER_LAYOUT_GRID, arrow_color, [] { screen_manager.pop(); },
+                     [this](lv_obj_t *anchor) {
+                         if (on_menu_) on_menu_(anchor);
+                     });
 
     week_group_ = plain(root_);
     lv_obj_set_size(week_group_, LV_SIZE_CONTENT, 72);
@@ -411,8 +418,6 @@ void PlannerScreen::build() {
 
     // The week arrows follow the theme: white icons on the dark bar, the
     // palette's ink on the light bar (the same as the WK label / back button).
-    const lv_color_t arrow_color =
-        settings_shelf_dark() ? lv_color_white() : lv_color_hex(p.text);
     lv_obj_t *prev = media_icon_button(week_group_, 72, &icon_48, TABLER_CIRCLE_ARROW_LEFT,
                                        arrow_color);
     lv_obj_add_event_fn(prev, LV_EVENT_CLICKED, [this](lv_event_t *) { change_week(-1); });
@@ -445,6 +450,7 @@ void PlannerScreen::build() {
 
 void PlannerScreen::onEnter() {
     eco_screen::hold_awake(true);
+    chrome_held_ = false;
     const bool benben = settings_shelf_benben();
     wake_avatar_.refresh_theme(settings_shelf_dark(), benben);
     // Entering the Planner tab (including returning from another portal tab)
@@ -453,7 +459,8 @@ void PlannerScreen::onEnter() {
     if (!chrome_timer_) {
         chrome_timer_ = lv_timer_create([](lv_timer_t *timer) {
             auto *self = static_cast<PlannerScreen *>(lv_timer_get_user_data(timer));
-            if (self->chrome_visible_ && lv_tick_get() >= self->chrome_until_ms_) {
+            if (self->chrome_visible_ && !self->chrome_held_ &&
+                lv_tick_get() >= self->chrome_until_ms_) {
                 self->hide_chrome();
             }
         }, 200, this);
@@ -463,6 +470,7 @@ void PlannerScreen::onEnter() {
 
 void PlannerScreen::onExit() {
     eco_screen::hold_awake(false);
+    chrome_held_ = false;
     generation_.fetch_add(1);
     loading_.store(false);
     if (chrome_timer_) {
@@ -489,6 +497,11 @@ void PlannerScreen::hide_chrome() {
     chrome_visible_ = false;
     wake_avatar_.clear_flash();
     if (on_chrome_) on_chrome_(false);
+}
+
+void PlannerScreen::set_chrome_held(bool held) {
+    chrome_held_ = held;
+    if (!held && chrome_visible_) chrome_until_ms_ = lv_tick_get() + kChromeHoldMs;
 }
 
 void PlannerScreen::update_week_label() {

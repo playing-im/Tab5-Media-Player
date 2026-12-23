@@ -1,20 +1,25 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 #include "portal_tab_view.hpp"
+#include "resources.h"
 
 #include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
 
-// S-B — the signed-in home's Schedule tab as a day agenda: a week strip of
-// seven day chips, then the selected day's rows (time / task / status), the
-// running row accented and completed rows dimmed. Data is the station's
-// /schedule feed (the portal planning.json schedules). Read only: a tap on a
-// row opens the detail sheet instead of the web's checkbox/editor.
+// S-B — the signed-in home's Schedule tab as a day agenda: a Planner-style
+// day header row (MON..SUN, today tinted, selected day underlined), an
+// icon-only column header (time / task / status) and the selected day's rows
+// (time / task icon / task / status). The running rows are highlighted, the
+// completed rows dimmed; multiple running rows are grouped together at the
+// top. When the day has more rows than fit, vertical drags scroll the list
+// (a downward swipe at the top still returns to the shelf). Data is the
+// station's /schedule feed (the portal planning.json schedules). Read only: a
+// tap on a row opens the detail sheet instead of the web's checkbox/editor.
 class PortalScheduleView : public PortalTabView {
 public:
-    void build() override { build_view("Schedule"); }
+    void build() override { build_view("Schedule", TABLER_CLOCK); }
 
 protected:
     void build_content() override;
@@ -22,7 +27,9 @@ protected:
     void exit_content() override;
     bool on_tap(const lv_point_t &point) override;
     void on_swipe(int direction) override { change_day(direction); }
-    void on_center_step(int delta) override { change_day(delta); }
+    void on_center_step(int delta) override { change_week(delta); }
+    bool begin_vertical_drag(const lv_point_t &press, const lv_point_t &point) override;
+    void on_vertical_drag(const lv_point_t &point) override;
 
 private:
     struct Row {
@@ -50,22 +57,32 @@ private:
     void change_day(int delta);
     void change_week(int delta);
     void select_day(int index);
-    void update_center();
+    void update_week_label();
+    void update_day_header();
+    void reset_scroll();
+    void apply_scroll(int offset);
+    void update_scrollbar();
     bool is_current(const Row &row) const;
     static int minutes_of(const std::string &hhmm);
 
-    lv_obj_t *week_strip_ = nullptr;
+    lv_obj_t *day_header_ = nullptr;
+    lv_obj_t *day_cells_[7] = {};
+    lv_obj_t *day_labels_[7] = {};
+    lv_obj_t *day_underlines_[7] = {};
     lv_obj_t *header_ = nullptr;
+    lv_obj_t *rows_clip_ = nullptr;
     lv_obj_t *rows_container_ = nullptr;
+    lv_obj_t *scroll_thumb_ = nullptr;
     lv_obj_t *empty_label_ = nullptr;
-    lv_obj_t *day_chips_[7] = {};
-    lv_obj_t *day_chip_weekday_[7] = {};
-    lv_obj_t *day_chip_date_[7] = {};
     std::vector<Row> visible_rows_;
     std::vector<lv_obj_t *> row_objects_;
     std::shared_ptr<Snapshot> snapshot_;
     std::string week_request_;
     int day_index_ = -1;
+    int scroll_offset_ = 0;
+    int scroll_min_ = 0;
+    int content_height_ = 0;
+    int drag_last_y_ = 0;
     std::atomic<uint32_t> generation_{ 0 };
     std::atomic<bool> loading_{ false };
 };

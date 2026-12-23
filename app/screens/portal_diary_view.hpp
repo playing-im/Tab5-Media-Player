@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 #include "portal_tab_view.hpp"
+#include "resources.h"
 
 #include <atomic>
 #include <cstdint>
@@ -14,7 +15,7 @@
 // arrows move the week, and the top bar / avatar follow the planner's chrome.
 class PortalDiaryView : public PortalTabView {
 public:
-    void build() override { build_view("Diary"); }
+    void build() override { build_view("Diary", TABLER_BOOK); }
     ~PortalDiaryView() override;
 
 protected:
@@ -53,7 +54,6 @@ private:
     lv_obj_t *image_ = nullptr;
     lv_obj_t *empty_label_ = nullptr;
     lv_obj_t *hint_label_ = nullptr;
-    lv_obj_t *counter_label_ = nullptr;
     lv_obj_t *progress_bg_ = nullptr;
     lv_obj_t *progress_fill_ = nullptr;
     lv_image_dsc_t dsc_ = {};

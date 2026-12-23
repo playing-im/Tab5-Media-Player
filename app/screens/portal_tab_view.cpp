@@ -17,9 +17,11 @@ constexpr int kTopBarHeight = 80;
 constexpr uint32_t kChromeHoldMs = 7000;
 }  // namespace
 
-void PortalTabView::build_view(const char *title) {
+void PortalTabView::build_view(const char *title, const char *menu_icon) {
     title_ = title;
     const PortalPalette p = portal_palette_for(settings_shelf_benben(), settings_shelf_dark());
+    const lv_color_t arrow_color =
+        settings_shelf_dark() ? lv_color_white() : lv_color_hex(p.text);
     lv_obj_set_size(root_, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(root_, lv_color_hex(p.bg), 0);
     lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
@@ -36,6 +38,7 @@ void PortalTabView::build_view(const char *title) {
     lv_obj_set_scrollable(gesture_, false);
     lv_obj_add_event_fn(gesture_, LV_EVENT_PRESSED, [this](lv_event_t *event) {
         swiped_ = false;
+        vertical_drag_ = false;
         lv_indev_t *indev = lv_event_get_indev(event);
         if (indev) lv_indev_get_point(indev, &press_);
     });
@@ -45,8 +48,18 @@ void PortalTabView::build_view(const char *title) {
         if (!indev) return;
         lv_point_t point = {};
         lv_indev_get_point(indev, &point);
+        if (vertical_drag_) {
+            on_vertical_drag(point);
+            return;
+        }
         const int32_t dx = point.x - press_.x;
         const int32_t dy = point.y - press_.y;
+        if (std::abs(dy) >= 12 && std::abs(dy) > std::abs(dx) &&
+            begin_vertical_drag(press_, point)) {
+            vertical_drag_ = true;
+            on_vertical_drag(point);
+            return;
+        }
         if (std::abs(dy) >= 100 && std::abs(dy) > std::abs(dx)) {
             swiped_ = true;
             if (dy > 0) {
@@ -61,7 +74,7 @@ void PortalTabView::build_view(const char *title) {
         on_swipe(dx > 0 ? 1 : -1);
     });
     lv_obj_add_event_fn(gesture_, LV_EVENT_CLICKED, [this](lv_event_t *event) {
-        if (swiped_) return;
+        if (swiped_ || vertical_drag_) return;
         lv_point_t point = press_;
         lv_indev_t *indev = lv_event_get_indev(event);
         if (indev) lv_indev_get_point(indev, &point);
@@ -84,7 +97,14 @@ void PortalTabView::build_view(const char *title) {
     lv_obj_set_style_pad_all(bar_, 0, 0);
     lv_obj_set_clickable(bar_, true);
     lv_obj_add_event_fn(bar_, LV_EVENT_CLICKED, [this](lv_event_t *) { show_chrome(); });
-    media_top_bar_build(bar_, title_.c_str(), [] { screen_manager.pop(); }, nullptr);
+    if (menu_icon) {
+        portal_bar_build(bar_, menu_icon, arrow_color, [] { screen_manager.pop(); },
+                         [this](lv_obj_t *anchor) {
+                             if (on_menu_) on_menu_(anchor);
+                         });
+    } else {
+        media_top_bar_build(bar_, title_.c_str(), [] { screen_manager.pop(); }, nullptr);
+    }
 
     center_group_ = portal_plain(root_);
     lv_obj_set_size(center_group_, LV_SIZE_CONTENT, 72);
@@ -96,8 +116,6 @@ void PortalTabView::build_view(const char *title) {
     lv_obj_set_clickable(center_group_, true);
     lv_obj_add_event_fn(center_group_, LV_EVENT_CLICKED, [this](lv_event_t *) { show_chrome(); });
 
-    const lv_color_t arrow_color =
-        settings_shelf_dark() ? lv_color_white() : lv_color_hex(p.text);
     lv_obj_t *prev = media_icon_button(center_group_, 72, &icon_48, TABLER_CIRCLE_ARROW_LEFT,
                                        arrow_color);
     lv_obj_add_event_fn(prev, LV_EVENT_CLICKED, [this](lv_event_t *) { on_center_step(-1); });
@@ -119,6 +137,7 @@ void PortalTabView::build_view(const char *title) {
 
 void PortalTabView::onEnter() {
     eco_screen::hold_awake(true);
+    chrome_held_ = false;
     wake_avatar_.refresh_theme(settings_shelf_dark(), settings_shelf_benben());
     // Every tab enters with its chrome hidden: switching back to a tab whose
     // chrome was revealed before leaving must not leave a stale bar without
@@ -127,7 +146,8 @@ void PortalTabView::onEnter() {
     if (!chrome_timer_) {
         chrome_timer_ = lv_timer_create([](lv_timer_t *timer) {
             auto *self = static_cast<PortalTabView *>(lv_timer_get_user_data(timer));
-            if (self->chrome_visible_ && lv_tick_get() >= self->chrome_until_ms_) {
+            if (self->chrome_visible_ && !self->chrome_held_ &&
+                lv_tick_get() >= self->chrome_until_ms_) {
                 self->hide_chrome();
             }
         }, 200, this);
@@ -137,6 +157,7 @@ void PortalTabView::onEnter() {
 
 void PortalTabView::onExit() {
     eco_screen::hold_awake(false);
+    chrome_held_ = false;
     if (chrome_timer_) {
         lv_timer_delete(chrome_timer_);
         chrome_timer_ = nullptr;
@@ -175,6 +196,11 @@ void PortalTabView::hide_chrome() {
     chrome_visible_ = false;
     wake_avatar_.clear_flash();
     if (on_chrome_) on_chrome_(false);
+}
+
+void PortalTabView::set_chrome_held(bool held) {
+    chrome_held_ = held;
+    if (!held && chrome_visible_) chrome_until_ms_ = lv_tick_get() + kChromeHoldMs;
 }
 
 void PortalTabView::open_detail(const std::string &type, const std::string &title,

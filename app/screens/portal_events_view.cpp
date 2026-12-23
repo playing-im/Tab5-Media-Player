@@ -19,62 +19,22 @@
 namespace {
 constexpr const char *kTAG = "events";
 constexpr const char *kDays[7] = { "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN" };
+constexpr int kPadHor = 24;
 constexpr int kGutterWidth = 96;
-constexpr int kColumnWidth = 161;
-constexpr int kBandHeights[3] = { 196, 128, 196 };
-constexpr int kAllDayHeight = 524;
+constexpr int kDayHeaderHeight = 45;
+constexpr int kBodyHeight = 675;
+constexpr int kBandHeights[3] = { 250, 167, 250 };
+constexpr int kBandGap = 4;
 }  // namespace
 
 void PortalEventsView::build_content() {
     const PortalPalette p = portal_palette_for(settings_shelf_benben(), settings_shelf_dark());
 
-    goal_strip_ = portal_plain(root_);
-    lv_obj_set_size(goal_strip_, LV_PCT(100), 64);
-    lv_obj_set_pos(goal_strip_, 0, 0);
-    lv_obj_set_style_pad_hor(goal_strip_, 24, 0);
-    lv_obj_set_style_pad_column(goal_strip_, 12, 0);
-    lv_obj_set_flex_flow(goal_strip_, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(goal_strip_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    portal_label(goal_strip_, "GOAL", portal_body_font(), p.accent);
-    goal_title_ = portal_label(goal_strip_, "", portal_body_font(), p.text);
-    // A long goal title must not push the summary off the strip: the title
-    // gets a fixed single-line slot with dots, the summary takes the rest.
-    lv_obj_set_width(goal_title_, 560);
-    lv_obj_set_height(goal_title_, lv_font_get_line_height(portal_body_font()) + 4);
-    lv_label_set_long_mode(goal_title_, LV_LABEL_LONG_MODE_DOTS);
-    goal_summary_ = portal_label(goal_strip_, "", portal_body_font(), p.muted);
-    lv_obj_set_flex_grow(goal_summary_, 1);
-    lv_label_set_long_mode(goal_summary_, LV_LABEL_LONG_MODE_DOTS);
-
-    header_row_ = portal_plain(root_);
-    lv_obj_set_size(header_row_, LV_PCT(100), 40);
-    lv_obj_set_pos(header_row_, 0, 64);
-    lv_obj_t *spacer = portal_plain(header_row_);
-    lv_obj_set_size(spacer, kGutterWidth, 40);
-    lv_obj_t *rule = portal_plain(header_row_);
-    lv_obj_set_size(rule, 1, 40);
-    lv_obj_set_style_bg_color(rule, lv_color_hex(p.rule), 0);
-    lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
-    for (int i = 0; i < 7; i++) {
-        lv_obj_t *column = portal_plain(header_row_);
-        lv_obj_set_size(column, kColumnWidth, 40);
-        if (i < 6) {
-            lv_obj_set_style_border_color(column, lv_color_hex(p.rule), 0);
-            lv_obj_set_style_border_width(column, 1, 0);
-            lv_obj_set_style_border_side(column, LV_BORDER_SIDE_RIGHT, 0);
-        }
-        lv_obj_set_flex_flow(column, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(column, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
-        day_headers_[i] = portal_label(column, kDays[i], portal_body_font(), p.muted);
-    }
-
     board_ = portal_plain(root_);
-    lv_obj_set_pos(board_, 0, 104);
-    lv_obj_set_size(board_, LV_PCT(100), 720 - 104);
-    lv_obj_set_style_pad_hor(board_, 24, 0);
-    lv_obj_set_flex_flow(board_, LV_FLEX_FLOW_ROW);
+    lv_obj_set_pos(board_, 0, 0);
+    lv_obj_set_size(board_, LV_PCT(100), 720);
+    lv_obj_set_style_pad_hor(board_, kPadHor, 0);
+    lv_obj_set_flex_flow(board_, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(board_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
 
@@ -160,10 +120,6 @@ void PortalEventsView::fetch_task(void *arg) {
             snapshot->number = portal_json::integer(body, "number", 0);
             snapshot->year = portal_json::integer(body, "year", 0);
             snapshot->today_d = portal_json::integer(body, "today_d", -1);
-            // `goal` is the only object in the feed with "title"/"summary"
-            // keys (cells use "ti"/"s"), so they read straight off the body.
-            snapshot->goal_title = portal_json::string(body, "title");
-            snapshot->goal_summary = portal_json::string(body, "summary");
             snapshot->dates = portal_json::string_array(body, "dates");
             for (const std::string &row : portal_json::objects(body, "cells")) {
                 Cell cell;
@@ -209,10 +165,10 @@ void PortalEventsView::apply_snapshot(std::shared_ptr<Snapshot> snapshot) {
     rebuild_board();
 }
 
-void PortalEventsView::draw_cell(lv_obj_t *parent, const Cell *cell, int band, int height) {
+void PortalEventsView::draw_cell(lv_obj_t *parent, const Cell *cell, int height) {
     const PortalPalette p = portal_palette_for(settings_shelf_benben(), settings_shelf_dark());
     lv_obj_t *obj = portal_plain(parent);
-    lv_obj_set_size(obj, kColumnWidth, height);
+    lv_obj_set_size(obj, LV_PCT(100), height);
     if (!cell) {
         lv_obj_set_style_bg_color(obj, lv_color_hex(p.solid), 0);
         lv_obj_set_style_bg_opa(obj, p.empty_opa, 0);
@@ -231,7 +187,7 @@ void PortalEventsView::draw_cell(lv_obj_t *parent, const Cell *cell, int band, i
     }
     if (!cell->title.empty()) {
         lv_obj_t *title = portal_label(obj, cell->title.c_str(), portal_body_font(), p.text);
-        lv_obj_set_width(title, kColumnWidth - 16);
+        lv_obj_set_width(title, LV_PCT(100));
         lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_WRAP);
     }
     if (cell->ad) {
@@ -245,84 +201,131 @@ void PortalEventsView::draw_cell(lv_obj_t *parent, const Cell *cell, int band, i
         }
         if (!meta.empty()) {
             lv_obj_t *label = portal_label(obj, meta.c_str(), portal_small_font(), p.muted);
-            lv_obj_set_width(label, kColumnWidth - 16);
+            lv_obj_set_width(label, LV_PCT(100));
             lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
         }
     }
-    (void)band;
 }
 
 void PortalEventsView::rebuild_board() {
     const PortalPalette p = portal_palette_for(settings_shelf_benben(), settings_shelf_dark());
-    if (!snapshot_) return;
+    if (!board_) return;
     lv_obj_clean(board_);
+    for (int i = 0; i < 7; i++) day_headers_[i] = nullptr;
     cell_values_.clear();
     cell_objects_.clear();
+    static const std::vector<Cell> kNoCells;
+    const std::vector<Cell> &cells = snapshot_ ? snapshot_->cells : kNoCells;
 
-    lv_obj_t *gutter = portal_plain(board_);
-    lv_obj_set_size(gutter, kGutterWidth, 616);
+    // Day header row, identical geometry to the Planner: [gutter 96][rule][7
+    // equal day labels with 1 px rules]; today gets the Planner's tint + accent
+    // text.
+    lv_obj_t *header = portal_plain(board_);
+    lv_obj_set_size(header, LV_PCT(100), kDayHeaderHeight);
+    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *spacer = portal_plain(header);
+    lv_obj_set_size(spacer, kGutterWidth, 1);
+    lv_obj_t *header_rule = portal_plain(header);
+    lv_obj_set_size(header_rule, 1, kDayHeaderHeight);
+    lv_obj_set_style_bg_color(header_rule, lv_color_hex(p.rule), 0);
+    lv_obj_set_style_bg_opa(header_rule, LV_OPA_COVER, 0);
+    const int today_d = snapshot_ ? snapshot_->today_d : -1;
+    for (int i = 0; i < 7; i++) {
+        const bool today = i == today_d;
+        lv_obj_t *label = portal_label(header, kDays[i], portal_body_font(),
+                                       today ? p.accent : p.muted);
+        lv_obj_set_size(label, 0, kDayHeaderHeight);
+        lv_obj_set_flex_grow(label, 1);
+        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_pad_top(label, 8, 0);
+        if (today) {
+            lv_obj_set_style_bg_color(label, lv_color_hex(p.today_bg), 0);
+            lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
+        }
+        day_headers_[i] = label;
+        if (i < 6) {
+            lv_obj_t *rule = portal_plain(header);
+            lv_obj_set_size(rule, 1, kDayHeaderHeight);
+            lv_obj_set_style_bg_color(rule, lv_color_hex(p.rule), 0);
+            lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
+        }
+    }
+
+    // Body: [gutter 96][rule][7 equal columns]. The today tint is painted on
+    // the column inside this 675 px body, so it ends exactly at the grid's
+    // bottom (no overflow past the board).
+    lv_obj_t *body = portal_plain(board_);
+    lv_obj_set_size(body, LV_PCT(100), kBodyHeight);
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+
+    lv_obj_t *gutter = portal_plain(body);
+    lv_obj_set_size(gutter, kGutterWidth, kBodyHeight);
     lv_obj_set_flex_flow(gutter, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(gutter, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_right(gutter, 12, 0);
+    lv_obj_set_flex_align(gutter, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
     const char *labels[3] = { "AM", "NOON", "PM" };
     for (int band = 0; band < 3; band++) {
-        lv_obj_t *label = portal_label(gutter, labels[band], portal_small_font(), p.muted);
-        lv_obj_set_height(label, kBandHeights[band]);
+        lv_obj_t *label = portal_label(gutter, labels[band], portal_body_font(), p.muted);
+        lv_obj_set_size(label, LV_PCT(100), kBandHeights[band] + (band < 2 ? kBandGap : 0));
+        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_style_pad_right(label, 12, 0);
+        lv_obj_set_style_pad_top(label, 4, 0);
     }
-    lv_obj_t *rule = portal_plain(board_);
-    lv_obj_set_size(rule, 1, 616);
-    lv_obj_set_style_bg_color(rule, lv_color_hex(p.rule), 0);
-    lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
+    lv_obj_t *body_rule = portal_plain(body);
+    lv_obj_set_size(body_rule, 1, kBodyHeight);
+    lv_obj_set_style_bg_color(body_rule, lv_color_hex(p.rule), 0);
+    lv_obj_set_style_bg_opa(body_rule, LV_OPA_COVER, 0);
 
     for (int day = 0; day < 7; day++) {
         const Cell *all_day = nullptr;
-        for (const Cell &cell : snapshot_->cells) {
+        for (const Cell &cell : cells) {
             if (cell.d == day && cell.ad) {
                 all_day = &cell;
                 break;
             }
         }
-        lv_obj_t *column = portal_plain(board_);
-        lv_obj_set_size(column, kColumnWidth, 616);
-        if (day < 6) {
-            lv_obj_set_style_border_color(column, lv_color_hex(p.rule), 0);
-            lv_obj_set_style_border_width(column, 1, 0);
-            lv_obj_set_style_border_side(column, LV_BORDER_SIDE_RIGHT, 0);
-        }
-        if (snapshot_->today_d == day) {
-            lv_obj_set_style_bg_color(column, lv_color_hex(p.today_bg), 0);
-            lv_obj_set_style_bg_opa(column, LV_OPA_COVER, 0);
-        }
+        lv_obj_t *column = portal_plain(body);
+        lv_obj_set_size(column, 0, kBodyHeight);
+        lv_obj_set_flex_grow(column, 1);
         lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(column, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                               LV_FLEX_ALIGN_START);
-        lv_obj_set_style_pad_row(column, 4, 0);
-        if (all_day) {
-            draw_cell(column, all_day, 0, kAllDayHeight);
-            continue;
+        lv_obj_set_style_pad_row(column, kBandGap, 0);
+        if (today_d == day) {
+            lv_obj_set_style_bg_color(column, lv_color_hex(p.today_bg), 0);
+            lv_obj_set_style_bg_opa(column, LV_OPA_COVER, 0);
         }
-        for (int band = 0; band < 3; band++) {
-            const Cell *found = nullptr;
-            for (const Cell &cell : snapshot_->cells) {
-                if (cell.d == day && cell.b == band) {
-                    found = &cell;
-                    break;
+        if (all_day) {
+            draw_cell(column, all_day, kBodyHeight);
+        } else {
+            for (int band = 0; band < 3; band++) {
+                const Cell *found = nullptr;
+                for (const Cell &cell : cells) {
+                    if (cell.d == day && !cell.ad && cell.b == band) {
+                        found = &cell;
+                        break;
+                    }
                 }
+                draw_cell(column, found, kBandHeights[band]);
             }
-            draw_cell(column, found, band, kBandHeights[band]);
+        }
+        if (day < 6) {
+            lv_obj_t *rule = portal_plain(body);
+            lv_obj_set_size(rule, 1, kBodyHeight);
+            lv_obj_set_style_bg_color(rule, lv_color_hex(p.rule), 0);
+            lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
         }
     }
 
-    lv_label_set_text(goal_title_, snapshot_->goal_title.c_str());
-    if (snapshot_->goal_summary.empty() && snapshot_->goal_title.empty()) {
-        lv_label_set_text(goal_summary_, "No goal for this month");
-    } else {
-        lv_label_set_text(goal_summary_, snapshot_->goal_summary.c_str());
-    }
-    if (!snapshot_->error.empty()) {
+    if (snapshot_ && !snapshot_->error.empty()) {
         lv_label_set_text(empty_label_, snapshot_->error.c_str());
-    } else if (snapshot_->cells.empty()) {
+    } else if (snapshot_ && snapshot_->cells.empty()) {
         lv_label_set_text(empty_label_, "Nothing outward-planned this week");
+    } else if (!snapshot_) {
+        lv_label_set_text(empty_label_, "Loading events...");
     } else {
         lv_label_set_text(empty_label_, "");
     }

@@ -13,11 +13,12 @@
 
 // T1 — one Portal screen with the five portal-home tabs. The Planner tab is
 // the existing PlannerScreen; the other four are PortalTabView subclasses
-// with the same chrome. A slim five-tab strip lives in the revealed chrome
-// (48 px under the top bar, hidden with it), so switching tabs never costs
-// the board its full 720 px. The strip reveals with the active view's top
-// bar and hides again after 7 s; each tab keeps its own centre control
-// (week arrows for Planner/Events/Diary, day arrows for Schedule/Video).
+// with the same chrome. There is no tab strip: each view's revealed top bar
+// carries a section-menu icon (the current tab's glyph) left of nothing but
+// the back chevron, and tapping it opens the five-tab menu over this screen.
+// The bar + centre control hide after 7 s; each tab keeps its own centre
+// control (week arrows for Planner/Schedule/Events/Diary, day arrows for
+// Video).
 enum class PortalTab {
     Planner = 0,
     Schedule = 1,
@@ -45,8 +46,11 @@ public:
 private:
     std::shared_ptr<Screen> ensure_view(PortalTab tab);
     void on_view_chrome(bool shown);
-    void set_strip_visible(bool visible);
-    void refresh_chips();
+    void build_menu();
+    void open_tab_menu(lv_obj_t *anchor);
+    void close_tab_menu();
+    void refresh_menu();
+    void set_active_chrome_held(bool held);
 
     PortalTab tab_;
     std::function<void()> on_avatar_click_;
@@ -56,11 +60,12 @@ private:
     std::shared_ptr<PortalEventsView> events_;
     std::shared_ptr<PortalDiaryView> diary_;
     std::shared_ptr<PortalVideoView> video_;
-    lv_obj_t *strip_ = nullptr;
-    lv_obj_t *chips_[5] = {};
-    lv_obj_t *chip_labels_[5] = {};
-    bool strip_visible_ = false;
-    uint32_t strip_until_ms_ = 0;
-    lv_timer_t *strip_timer_ = nullptr;
+    lv_obj_t *menu_scrim_ = nullptr;
+    lv_obj_t *menu_panel_ = nullptr;
+    lv_obj_t *menu_rows_[5] = {};
+    lv_obj_t *menu_icons_[5] = {};
+    lv_obj_t *menu_labels_[5] = {};
+    lv_obj_t *menu_checks_[5] = {};
+    bool menu_open_ = false;
     static PortalScreen *instance_;
 };

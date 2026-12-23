@@ -13,12 +13,23 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 
 namespace {
 constexpr const char *kTAG = "schedule";
 constexpr const char *kDays[7] = { "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN" };
+constexpr int kDayHeaderHeight = 45;
+constexpr int kTableHeaderHeight = 44;
+constexpr int kRowsTop = kDayHeaderHeight + kTableHeaderHeight;
+constexpr int kViewportHeight = 720 - kRowsTop;
 constexpr int kRowHeight = 92;
+constexpr int kPadHor = 24;
+constexpr int kGutterWidth = 96;
+constexpr int kTimeWidth = 230;
+constexpr int kIconSlot = 36;
+constexpr int kStatusWidth = 160;
 }  // namespace
 
 int PortalScheduleView::minutes_of(const std::string &hhmm) {
@@ -31,63 +42,95 @@ int PortalScheduleView::minutes_of(const std::string &hhmm) {
 void PortalScheduleView::build_content() {
     const PortalPalette p = portal_palette_for(settings_shelf_benben(), settings_shelf_dark());
 
-    week_strip_ = portal_plain(root_);
-    lv_obj_set_size(week_strip_, LV_PCT(100), 76);
-    lv_obj_set_pos(week_strip_, 0, 0);
-    lv_obj_set_style_pad_hor(week_strip_, 24, 0);
-    lv_obj_set_style_pad_column(week_strip_, 8, 0);
-    lv_obj_set_flex_flow(week_strip_, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(week_strip_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+    // Day header: identical geometry to the Planner board's day header row
+    // ([gutter 96][1 px rule][7 equal day columns]) — weekday only, today
+    // tinted, the selected day underlined.
+    day_header_ = portal_plain(root_);
+    lv_obj_set_size(day_header_, LV_PCT(100), kDayHeaderHeight);
+    lv_obj_set_pos(day_header_, 0, 0);
+    lv_obj_set_style_pad_hor(day_header_, kPadHor, 0);
+    lv_obj_set_flex_flow(day_header_, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(day_header_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *spacer = portal_plain(day_header_);
+    lv_obj_set_size(spacer, kGutterWidth, 1);
+    lv_obj_t *day_rule = portal_plain(day_header_);
+    lv_obj_set_size(day_rule, 1, kDayHeaderHeight);
+    lv_obj_set_style_bg_color(day_rule, lv_color_hex(p.rule), 0);
+    lv_obj_set_style_bg_opa(day_rule, LV_OPA_COVER, 0);
     for (int i = 0; i < 7; i++) {
-        lv_obj_t *chip = portal_plain(week_strip_);
-        lv_obj_set_flex_grow(chip, 1);
-        lv_obj_set_height(chip, 60);
-        lv_obj_set_style_radius(chip, 8, 0);
-        lv_obj_set_style_border_width(chip, 1, 0);
-        lv_obj_set_style_border_color(chip, lv_color_hex(p.rule), 0);
-        lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+        lv_obj_t *cell = portal_plain(day_header_);
+        lv_obj_set_size(cell, 0, kDayHeaderHeight);
+        lv_obj_set_flex_grow(cell, 1);
+        lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_clickable(chip, true);
-        lv_obj_add_event_fn(chip, LV_EVENT_CLICKED, [this, i](lv_event_t *) { select_day(i); });
-        day_chips_[i] = chip;
-        day_chip_weekday_[i] = portal_label(chip, kDays[i], portal_body_font(), p.muted);
-        lv_obj_set_style_text_font(day_chip_weekday_[i], portal_small_font(), 0);
-        day_chip_date_[i] = portal_label(chip, "--", portal_body_font(), p.text);
+        day_cells_[i] = cell;
+        day_labels_[i] = portal_label(cell, kDays[i], portal_body_font(), p.muted);
+        lv_obj_t *underline = portal_plain(cell);
+        lv_obj_set_ignore_layout(underline, true);
+        lv_obj_set_size(underline, 40, 3);
+        lv_obj_set_style_radius(underline, 2, 0);
+        lv_obj_set_style_bg_color(underline, lv_color_hex(p.accent), 0);
+        lv_obj_set_style_bg_opa(underline, LV_OPA_TRANSP, 0);
+        lv_obj_align(underline, LV_ALIGN_BOTTOM_MID, 0, 0);
+        day_underlines_[i] = underline;
+        if (i < 6) {
+            lv_obj_t *rule = portal_plain(day_header_);
+            lv_obj_set_size(rule, 1, kDayHeaderHeight);
+            lv_obj_set_style_bg_color(rule, lv_color_hex(p.rule), 0);
+            lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
+        }
     }
 
+    // Icon-only column header: clock = time, list = task, check = status.
     header_ = portal_plain(root_);
-    lv_obj_set_size(header_, LV_PCT(100), 40);
-    lv_obj_set_pos(header_, 0, 80);
-    lv_obj_set_style_pad_hor(header_, 24, 0);
+    lv_obj_set_size(header_, LV_PCT(100), kTableHeaderHeight);
+    lv_obj_set_pos(header_, 0, kDayHeaderHeight);
+    lv_obj_set_style_pad_hor(header_, kPadHor, 0);
+    lv_obj_set_style_pad_column(header_, 12, 0);
     lv_obj_set_style_border_color(header_, lv_color_hex(p.solid), 0);
     lv_obj_set_style_border_width(header_, 1, 0);
     lv_obj_set_style_border_side(header_, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_flex_flow(header_, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(header_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *time_head = portal_label(header_, "TIME", portal_body_font(), p.muted);
-    lv_obj_set_width(time_head, 230);
-    portal_label(header_, "TASK", portal_body_font(), p.muted);
-    lv_obj_t *status_head = portal_label(header_, "STATUS", portal_body_font(), p.muted);
-    lv_obj_set_width(status_head, 160);
+    lv_obj_t *time_head = portal_label(header_, TABLER_CLOCK, &icon_24, p.muted);
+    lv_obj_set_width(time_head, kTimeWidth);
+    lv_obj_t *icon_spacer = portal_plain(header_);
+    lv_obj_set_size(icon_spacer, kIconSlot, 1);
+    lv_obj_t *task_head = portal_label(header_, TABLER_LIST_DETAILS, &icon_24, p.muted);
+    lv_obj_set_flex_grow(task_head, 1);
+    lv_obj_t *status_head = portal_label(header_, TABLER_CIRCLE_CHECK, &icon_24, p.muted);
+    lv_obj_set_width(status_head, kStatusWidth);
     lv_obj_set_style_text_align(status_head, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_flex_grow(status_head, 1);
 
-    rows_container_ = portal_plain(root_);
-    lv_obj_set_pos(rows_container_, 0, 124);
-    lv_obj_set_size(rows_container_, LV_PCT(100), 720 - 124);
-    lv_obj_set_style_pad_hor(rows_container_, 24, 0);
+    rows_clip_ = portal_plain(root_);
+    lv_obj_set_size(rows_clip_, LV_PCT(100), kViewportHeight);
+    lv_obj_set_pos(rows_clip_, 0, kRowsTop);
+
+    rows_container_ = portal_plain(rows_clip_);
+    lv_obj_set_size(rows_container_, LV_PCT(100), 0);
+    lv_obj_set_pos(rows_container_, 0, 0);
+    lv_obj_set_style_pad_hor(rows_container_, kPadHor, 0);
     lv_obj_set_flex_flow(rows_container_, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(rows_container_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
+
+    scroll_thumb_ = portal_plain(root_);
+    lv_obj_set_size(scroll_thumb_, 4, 40);
+    lv_obj_set_style_radius(scroll_thumb_, 2, 0);
+    lv_obj_set_style_bg_color(scroll_thumb_, lv_color_hex(p.muted), 0);
+    lv_obj_set_style_bg_opa(scroll_thumb_, LV_OPA_40, 0);
+    lv_obj_set_pos(scroll_thumb_, 1270, kRowsTop);
+    lv_obj_set_hidden(scroll_thumb_, true);
 
     empty_label_ = portal_label(root_, "Loading schedule...", portal_body_font(), p.muted);
     lv_obj_center(empty_label_);
 }
 
 void PortalScheduleView::enter_content() {
+    reset_scroll();
     start_fetch();
 }
 
@@ -99,9 +142,9 @@ void PortalScheduleView::exit_content() {
 void PortalScheduleView::select_day(int index) {
     if (index < 0 || index > 6 || index == day_index_) return;
     day_index_ = index;
-    update_center();
+    scroll_offset_ = 0;
+    update_day_header();
     rebuild();
-    show_chrome();
 }
 
 void PortalScheduleView::change_day(int delta) {
@@ -109,16 +152,19 @@ void PortalScheduleView::change_day(int delta) {
     int next = day_index_ + delta;
     if (next < 0) {
         day_index_ = 6;
+        scroll_offset_ = 0;
         change_week(-1);
         return;
     }
     if (next > 6) {
         day_index_ = 0;
+        scroll_offset_ = 0;
         change_week(1);
         return;
     }
     day_index_ = next;
-    update_center();
+    scroll_offset_ = 0;
+    update_day_header();
     rebuild();
 }
 
@@ -132,16 +178,23 @@ void PortalScheduleView::change_week(int delta) {
     }
     portal_time::step_week(year, week, delta);
     week_request_ = portal_time::week_key(year, week);
+    scroll_offset_ = 0;
+    update_week_label();
     show_chrome();
     start_fetch();
 }
 
-void PortalScheduleView::update_center() {
-    if (snapshot_ && day_index_ >= 0 && day_index_ < static_cast<int>(snapshot_->dates.size())) {
-        set_center_text(snapshot_->dates[day_index_]);
-    } else {
-        set_center_text(" ");
+void PortalScheduleView::update_week_label() {
+    int number = 0;
+    if (!week_request_.empty()) {
+        number = portal_time::week_number_of(week_request_);
+    } else if (snapshot_ && snapshot_->number > 0) {
+        number = snapshot_->number;
     }
+    char buffer[24];
+    if (number > 0) std::snprintf(buffer, sizeof(buffer), "WK %02d", number);
+    else std::snprintf(buffer, sizeof(buffer), "WK --");
+    set_center_text(buffer);
 }
 
 void PortalScheduleView::start_fetch() {
@@ -227,13 +280,16 @@ void PortalScheduleView::fetch_task(void *arg) {
 
 void PortalScheduleView::apply_snapshot(std::shared_ptr<Snapshot> snapshot) {
     snapshot_ = std::move(snapshot);
+    const int before_day = day_index_;
     if (snapshot_ && snapshot_->ok && snapshot_->number > 0) {
         week_request_.clear();
         if (day_index_ < 0) {
             day_index_ = snapshot_->today_d >= 0 ? snapshot_->today_d : 0;
         }
     }
-    update_center();
+    if (day_index_ != before_day) scroll_offset_ = 0;
+    update_week_label();
+    update_day_header();
     rebuild();
 }
 
@@ -246,53 +302,111 @@ bool PortalScheduleView::is_current(const Row &row) const {
     return snapshot_->minute >= start && snapshot_->minute < end;
 }
 
+void PortalScheduleView::update_day_header() {
+    const PortalPalette p = portal_palette_for(settings_shelf_benben(), settings_shelf_dark());
+    for (int i = 0; i < 7; i++) {
+        if (!day_cells_[i] || !day_labels_[i]) continue;
+        const bool today = snapshot_ && snapshot_->today_d == i;
+        const bool selected = i == day_index_;
+        lv_obj_set_style_bg_color(day_cells_[i],
+                                  lv_color_hex(today ? p.today_bg : p.solid), 0);
+        lv_obj_set_style_bg_opa(day_cells_[i],
+                                (today || selected) ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        lv_obj_set_style_text_color(day_labels_[i],
+                                    lv_color_hex(today ? p.accent
+                                                       : (selected ? p.text : p.muted)),
+                                    0);
+        if (day_underlines_[i]) {
+            lv_obj_set_style_bg_opa(day_underlines_[i],
+                                    selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        }
+    }
+}
+
+void PortalScheduleView::reset_scroll() {
+    scroll_offset_ = 0;
+    if (rows_container_) lv_obj_set_y(rows_container_, 0);
+    update_scrollbar();
+}
+
+void PortalScheduleView::apply_scroll(int offset) {
+    if (offset > 0) offset = 0;
+    if (offset < scroll_min_) offset = scroll_min_;
+    scroll_offset_ = offset;
+    if (rows_container_) lv_obj_set_y(rows_container_, scroll_offset_);
+    update_scrollbar();
+}
+
+void PortalScheduleView::update_scrollbar() {
+    if (!scroll_thumb_) return;
+    if (content_height_ <= kViewportHeight) {
+        lv_obj_set_hidden(scroll_thumb_, true);
+        return;
+    }
+    lv_obj_set_hidden(scroll_thumb_, false);
+    int thumb_h = kViewportHeight * kViewportHeight / content_height_;
+    if (thumb_h < 40) thumb_h = 40;
+    if (thumb_h > kViewportHeight) thumb_h = kViewportHeight;
+    const int range = content_height_ - kViewportHeight;
+    const int travel = kViewportHeight - thumb_h;
+    const int pos = range > 0 ? static_cast<int>((long)(-scroll_offset_) * travel / range) : 0;
+    lv_obj_set_size(scroll_thumb_, 4, thumb_h);
+    lv_obj_set_pos(scroll_thumb_, 1270, kRowsTop + pos);
+}
+
+bool PortalScheduleView::begin_vertical_drag(const lv_point_t &press, const lv_point_t &point) {
+    if (scroll_min_ >= 0) return false;
+    const int32_t dy = point.y - press.y;
+    // At the top a downward drag is the shelf-back swipe, not a scroll.
+    if (dy > 0 && scroll_offset_ >= 0) return false;
+    drag_last_y_ = press.y;
+    return true;
+}
+
+void PortalScheduleView::on_vertical_drag(const lv_point_t &point) {
+    const int delta = point.y - drag_last_y_;
+    drag_last_y_ = point.y;
+    apply_scroll(scroll_offset_ + delta);
+}
+
 void PortalScheduleView::rebuild() {
     const PortalPalette p = portal_palette_for(settings_shelf_benben(), settings_shelf_dark());
     if (!snapshot_) {
         lv_label_set_text(empty_label_, "Loading schedule...");
         return;
     }
-    update_center();
-    for (int i = 0; i < 7; i++) {
-        if (day_chip_weekday_[i]) {
-            lv_label_set_text(day_chip_weekday_[i], kDays[i]);
-            lv_obj_set_style_text_color(day_chip_weekday_[i],
-                                        lv_color_hex(snapshot_->today_d == i ? p.accent : p.muted), 0);
-        }
-        if (day_chip_date_[i] && i < static_cast<int>(snapshot_->dates.size())) {
-            const std::string &date = snapshot_->dates[i];
-            lv_label_set_text(day_chip_date_[i], date.substr(date.size() > 2 ? date.size() - 2 : 0).c_str());
-        }
-        if (day_chips_[i]) {
-            const bool selected = i == day_index_;
-            const bool today = snapshot_->today_d == i;
-            lv_obj_set_style_bg_color(day_chips_[i],
-                                      lv_color_hex(today ? p.today_bg : (selected ? p.solid : p.bg)), 0);
-            lv_obj_set_style_bg_opa(day_chips_[i], today || selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-            lv_obj_set_style_border_color(day_chips_[i],
-                                          lv_color_hex(selected ? p.accent : p.rule), 0);
-        }
-    }
+    update_week_label();
+    update_day_header();
 
     lv_obj_clean(rows_container_);
     visible_rows_.clear();
     row_objects_.clear();
+
+    std::vector<Row> current_rows;
+    std::vector<Row> other_rows;
     for (const Row &row : snapshot_->rows) {
-        if (row.d == day_index_) visible_rows_.push_back(row);
+        if (row.d != day_index_) continue;
+        if (is_current(row)) current_rows.push_back(row);
+        else other_rows.push_back(row);
     }
-    // A busy day (e.g. 8 rows) must fit the 596 px table: compact the rows
-    // to fit instead of clipping the last ones off the panel.
-    int row_height = kRowHeight;
-    if (!visible_rows_.empty()) {
-        const int fit = (720 - 124) / static_cast<int>(visible_rows_.size());
-        if (fit < row_height) row_height = fit < 62 ? 62 : fit;
-    }
+    // Multiple tasks running at once are a special case: group them together
+    // at the top, then keep the rest in feed order.
+    visible_rows_.insert(visible_rows_.end(), current_rows.begin(), current_rows.end());
+    visible_rows_.insert(visible_rows_.end(), other_rows.begin(), other_rows.end());
+
+    content_height_ = static_cast<int>(visible_rows_.size()) * kRowHeight;
+    scroll_min_ = std::min(0, kViewportHeight - content_height_);
+    if (scroll_offset_ < scroll_min_) scroll_offset_ = scroll_min_;
+    if (scroll_offset_ > 0) scroll_offset_ = 0;
+    lv_obj_set_size(rows_container_, LV_PCT(100), content_height_);
+    lv_obj_set_y(rows_container_, scroll_offset_);
+
     for (const Row &row : visible_rows_) {
         const bool current = is_current(row);
         const bool done = row.completed != 0;
 
         lv_obj_t *container = portal_plain(rows_container_);
-        lv_obj_set_size(container, LV_PCT(100), row_height);
+        lv_obj_set_size(container, LV_PCT(100), kRowHeight);
         lv_obj_set_style_border_color(container, lv_color_hex(p.solid), 0);
         lv_obj_set_style_border_width(container, 1, 0);
         lv_obj_set_style_border_side(container, LV_BORDER_SIDE_BOTTOM, 0);
@@ -303,11 +417,12 @@ void PortalScheduleView::rebuild() {
         if (current) {
             lv_obj_set_style_bg_color(container, lv_color_hex(p.today_bg), 0);
             lv_obj_set_style_bg_opa(container, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_color(container, lv_color_hex(p.accent), 0);
-            lv_obj_set_style_border_width(container, 4, 0);
-            lv_obj_set_style_border_side(
-                container,
-                static_cast<lv_border_side_t>(LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_BOTTOM), 0);
+            lv_obj_t *bar = portal_plain(container);
+            lv_obj_set_ignore_layout(bar, true);
+            lv_obj_set_size(bar, 4, kRowHeight);
+            lv_obj_set_pos(bar, 0, 0);
+            lv_obj_set_style_bg_color(bar, lv_color_hex(p.accent), 0);
+            lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
         }
         if (done) lv_obj_set_style_opa(container, LV_OPA_50, 0);
         row_objects_.push_back(container);
@@ -315,11 +430,15 @@ void PortalScheduleView::rebuild() {
         std::string time_text = row.start + " – " + row.end;
         lv_obj_t *time_label = portal_label(container, time_text.c_str(), portal_body_font(),
                                             current ? p.accent : p.muted);
-        lv_obj_set_width(time_label, 230);
+        lv_obj_set_width(time_label, kTimeWidth);
 
         if (const char *icon = portal_icon_for_type(row.type)) {
             lv_obj_t *icon_label = portal_label(container, icon, &icon_24, p.text);
-            lv_obj_set_width(icon_label, 36);
+            lv_obj_set_width(icon_label, kIconSlot);
+            lv_obj_set_style_text_align(icon_label, LV_TEXT_ALIGN_CENTER, 0);
+        } else {
+            lv_obj_t *icon_spacer = portal_plain(container);
+            lv_obj_set_size(icon_spacer, kIconSlot, 1);
         }
 
         lv_obj_t *title = portal_label(container, row.title.c_str(), portal_body_font(), p.text);
@@ -328,26 +447,28 @@ void PortalScheduleView::rebuild() {
         lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
         if (done) lv_obj_set_style_text_decor(title, LV_TEXT_DECOR_STRIKETHROUGH, 0);
 
-        if (current) {
-            lv_obj_t *now = portal_label(container, "NOW", portal_body_font(), p.accent);
-            lv_obj_set_style_border_color(now, lv_color_hex(p.accent), 0);
-            lv_obj_set_style_border_width(now, 1, 0);
-            lv_obj_set_style_radius(now, LV_RADIUS_CIRCLE, 0);
-            lv_obj_set_style_pad_hor(now, 12, 0);
-            lv_obj_set_style_pad_ver(now, 4, 0);
-        } else if (done) {
-            portal_label(container, "✓ done", portal_body_font(), p.muted);
+        // Status column: no NOW pill (the row highlight already says running).
+        lv_obj_t *status_box = portal_plain(container);
+        lv_obj_set_width(status_box, kStatusWidth);
+        lv_obj_set_flex_flow(status_box, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(status_box, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(status_box, 8, 0);
+        if (done) {
+            portal_label(status_box, TABLER_CIRCLE_CHECK, &icon_24, p.muted);
+            portal_label(status_box, "done", portal_body_font(), p.muted);
         } else if (!row.status.empty()) {
-            lv_obj_t *dot = portal_plain(container);
+            lv_obj_t *dot = portal_plain(status_box);
             lv_obj_set_size(dot, 10, 10);
             lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
             lv_obj_set_style_bg_color(dot, lv_color_hex(portal_status_color(row.status)), 0);
             lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-            portal_label(container, row.status.c_str(), portal_body_font(), p.muted);
+            portal_label(status_box, row.status.c_str(), portal_body_font(), p.muted);
         } else {
-            portal_label(container, "○ planned", portal_body_font(), p.muted);
+            portal_label(status_box, "○ planned", portal_body_font(), p.muted);
         }
     }
+    update_scrollbar();
 
     if (!snapshot_->error.empty()) {
         lv_label_set_text(empty_label_, snapshot_->error.c_str());
@@ -359,6 +480,21 @@ void PortalScheduleView::rebuild() {
 }
 
 bool PortalScheduleView::on_tap(const lv_point_t &point) {
+    for (int i = 0; i < 7; i++) {
+        if (!day_cells_[i]) continue;
+        lv_area_t area;
+        lv_obj_get_coords(day_cells_[i], &area);
+        if (point.x >= area.x1 && point.x <= area.x2 && point.y >= area.y1 &&
+            point.y <= area.y2) {
+            select_day(i);
+            return true;
+        }
+    }
+    if (rows_clip_) {
+        lv_area_t clip;
+        lv_obj_get_coords(rows_clip_, &clip);
+        if (point.y < clip.y1 || point.y > clip.y2) return false;
+    }
     for (size_t i = 0; i < row_objects_.size() && i < visible_rows_.size(); i++) {
         lv_area_t area;
         lv_obj_get_coords(row_objects_[i], &area);

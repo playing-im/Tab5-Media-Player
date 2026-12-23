@@ -52,11 +52,28 @@ void PortalVideoView::build_content() {
     lv_obj_center(icon);
     lv_obj_set_hidden(play_button_, true);
 
-    title_label_ = portal_label(root_, "What's On Today", portal_body_font(), p.text);
-    lv_obj_align(title_label_, LV_ALIGN_BOTTOM_LEFT, 40, -96);
+    status_box_ = portal_plain(root_);
+    lv_obj_set_size(status_box_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(status_box_, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(status_box_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(status_box_, 12, 0);
+    lv_obj_center(status_box_);
 
-    status_label_ = portal_label(root_, "Checking...", portal_body_font(), p.muted);
-    lv_obj_center(status_label_);
+    status_badge_ = portal_plain(status_box_);
+    lv_obj_set_size(status_badge_, 128, 128);
+    lv_obj_set_style_radius(status_badge_, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(status_badge_, lv_color_hex(p.solid), 0);
+    lv_obj_set_style_bg_opa(status_badge_, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(status_badge_, lv_color_hex(p.rule), 0);
+    lv_obj_set_style_border_width(status_badge_, 1, 0);
+    status_icon_ = portal_label(status_badge_, TABLER_VIDEO, &icon_48, p.accent);
+    lv_obj_center(status_icon_);
+    status_label_ = portal_label(status_box_, "Checking...", portal_title_font(), p.text);
+    lv_obj_set_style_text_align(status_label_, LV_TEXT_ALIGN_CENTER, 0);
+    status_hint_ = portal_label(status_box_, "", portal_small_font(), p.muted);
+    lv_obj_set_style_text_align(status_hint_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_hidden(status_hint_, true);
 
     hint_label_ = portal_label(root_, "tap to play", portal_small_font(), p.muted);
     lv_obj_align(hint_label_, LV_ALIGN_BOTTOM_RIGHT, -40, -24);
@@ -73,9 +90,6 @@ void PortalVideoView::exit_content() {
 void PortalVideoView::update_title() {
     const std::string short_date = date_.size() >= 10 ? date_.substr(5) : date_;
     set_center_text(short_date.empty() ? "--" : short_date);
-    const bool is_today = !today_.empty() && date_ == today_;
-    const std::string title = is_today ? "What's On Today" : "What's On, " + short_date;
-    lv_label_set_text(title_label_, title.c_str());
 }
 
 void PortalVideoView::change_day(int delta) {
@@ -89,8 +103,16 @@ void PortalVideoView::change_day(int delta) {
     start_probe();
 }
 
-void PortalVideoView::show_status(const std::string &text) {
+void PortalVideoView::show_status(const std::string &text, const std::string &hint) {
+    if (!status_box_) return;
+    if (text.empty()) {
+        lv_obj_set_hidden(status_box_, true);
+        return;
+    }
+    lv_obj_set_hidden(status_box_, false);
     lv_label_set_text(status_label_, text.c_str());
+    lv_label_set_text(status_hint_, hint.c_str());
+    lv_obj_set_hidden(status_hint_, hint.empty());
 }
 
 bool PortalVideoView::on_tap(const lv_point_t &point) {
@@ -207,14 +229,14 @@ void PortalVideoView::fetch_task(void *arg) {
                 if (ok) {
                     const PortalPalette p = portal_palette_for(settings_shelf_benben(),
                                                                settings_shelf_dark());
-                    lv_label_set_text(self->status_label_, "");
+                    self->show_status("");
                     const std::string label = self->today_ == self->date_
                                                   ? "What's On Today"
                                                   : "What's On, " + self->date_.substr(5);
                     screen_manager.push(
                         std::make_shared<LiveStreamScreen>(label, false, p.accent));
                 } else {
-                    self->show_status(error);
+                    self->show_status(error, "Swipe left or right to check another day");
                 }
             }
         });
@@ -241,9 +263,10 @@ void PortalVideoView::apply_probe(std::shared_ptr<Probe> probe) {
         lv_obj_set_hidden(play_button_, true);
         lv_obj_set_hidden(hint_label_, true);
         if (probe && !probe->error.empty()) {
-            show_status(probe->error);
+            show_status(probe->error, "Swipe left or right to check another day");
         } else {
-            show_status("No broadcast for " + (date_.size() >= 10 ? date_.substr(5) : date_));
+            show_status("No broadcast for " + (date_.size() >= 10 ? date_.substr(5) : date_),
+                        "Swipe left or right to check another day");
         }
     }
 }

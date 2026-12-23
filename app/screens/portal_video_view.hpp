@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 #include "portal_tab_view.hpp"
+#include "resources.h"
 
 #include <atomic>
 #include <memory>
@@ -13,7 +14,7 @@
 // A day with no broadcast keeps its door and shows a quiet empty state.
 class PortalVideoView : public PortalTabView {
 public:
-    void build() override { build_view("Video"); }
+    void build() override { build_view("Video", TABLER_VIDEO); }
 
 protected:
     void build_content() override;
@@ -42,11 +43,14 @@ private:
     void apply_probe(std::shared_ptr<Probe> probe);
     void update_title();
     void change_day(int delta);
-    void show_status(const std::string &text);
+    void show_status(const std::string &text, const std::string &hint = {});
 
     lv_obj_t *play_button_ = nullptr;
-    lv_obj_t *title_label_ = nullptr;
+    lv_obj_t *status_box_ = nullptr;
+    lv_obj_t *status_badge_ = nullptr;
+    lv_obj_t *status_icon_ = nullptr;
     lv_obj_t *status_label_ = nullptr;
+    lv_obj_t *status_hint_ = nullptr;
     lv_obj_t *hint_label_ = nullptr;
     std::string date_;
     std::string today_;

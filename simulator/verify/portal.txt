@@ -1,4 +1,4 @@
-# Portal: five home tabs in one screen (T1).
+# Portal: five home tabs in one screen (T1), Planner-style chrome.
 # Note: harness tap coordinates are the panel's RAW 720x1280 frame (the
 # simulator boots rotated): raw_x = logical_y, raw_y = 1280 - logical_x.
 wait 500
@@ -6,18 +6,36 @@ settle 4000
 voicecmd planner
 wait 4000
 capture portal_00_planner.jpg
-# Tap the board to reveal the chrome and the five-tab strip.
+# Tap the board to reveal the chrome (back chevron + section-menu icon top
+# left, week arrows centred, avatar top right). No tab strip row.
 tap 400 640
 wait 600
-capture portal_01_strip.jpg
-# Tap the Schedule chip in the strip (logical 520,104 -> raw 104,760).
-tap 104 760
+capture portal_01_chrome.jpg
+# Tap the section-menu icon (logical 124,40 -> raw 40,1156) to open the
+# five-tab menu under the bar.
+tap 40 1156
+wait 600
+capture portal_01b_menu.jpg
+# Tap the Schedule row in the menu (logical 184,180 -> raw 180,1096).
+tap 180 1096
 wait 3500
 capture portal_02_schedule.jpg
-# Tap the TUE day chip in the week strip (logical ~285,38 -> raw 38,995).
-tap 38 995
+# Tap the MON day header cell (logical ~202,23 -> raw 23,1078) — the busiest
+# day (8 rows) so the list overflows one screen.
+tap 23 1078
 wait 1500
-capture portal_02b_schedule_tue.jpg
+capture portal_02b_schedule_mon.jpg
+# Drag the task list up (logical 640,500 -> 640,300; raw 500,640 -> 300,640)
+# to scroll when the day has more tasks than fit.
+down 500 640
+wait 200
+move 400 640
+wait 150
+move 300 640
+wait 250
+up
+wait 800
+capture portal_02c_schedule_scrolled.jpg
 # Voice switches tabs in place (no new screen).
 voicecmd events
 wait 3500
