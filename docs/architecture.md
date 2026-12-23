@@ -802,10 +802,11 @@ The host recorder is thinking's `tab5/feed/screen_record.py` (pulls
 The shelf toolbar keeps three top-left entries in the order **Music - Video -
 Reading** and one 56×56 square avatar button on the right (same height/top and
 bottom alignment as the icons). Music and Video are hierarchical popovers:
-Music opens Listening.im or Roon (both personas on Tab5), and Video opens
-YouTube or Local (merging the old separate tabs; the menu shows each count and
-the top-level Video badge shows the combined count). Reading opens the story
-shelf directly. Tapping the avatar opens the persona popover over the avatar
+Music opens Labs (Listening.im) or Roon (both personas on Tab5), and Video
+opens YouTube or Infuse (merging the old separate tabs; the menu shows each
+count and the top-level Video badge shows the combined count). The Music badge
+shows the current listening.im timetable's track count. Reading opens the
+story shelf directly. Tapping the avatar opens the persona popover over the avatar
 itself; its header is the persona's avatar image beside their name with a
 divider below, then Quote/Clock + Portal (Hygge/Benben), Zone, Theme (sun/moon
 icon only), Settings (reuses the embedded `HomeScreen`) and Exit (avatar

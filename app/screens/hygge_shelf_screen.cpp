@@ -352,8 +352,8 @@ void HyggeShelfScreen::build() {
         tab_icons_[index] = icon_label;
         tab_counts_[index] = count_label;
     };
-    // Entries: Music (Listening.im / Roon), Video (YouTube / Local), Reading.
-    make_top_button(0, TABLER_MUSIC, false);
+    // Entries: Music (Labs / Roon), Video (YouTube / Infuse), Reading.
+    make_top_button(0, TABLER_MUSIC, true);
     make_top_button(1, TABLER_MOVIE, true);
     make_top_button(2, TABLER_BOOK, true);
 
@@ -707,6 +707,13 @@ std::shared_ptr<HyggeShelfScreen::LoadedShelf> HyggeShelfScreen::fetch_shelf(
         shelf->status = "Starting...";
         return shelf;
     }
+    std::string music_body;
+    const std::string music_path =
+        "/music/state?mode=listening&theme=dark&member=" + member;
+    if (http_call("GET", music_path.c_str(), nullptr, &music_body, 6)) {
+        shelf->music_count =
+            static_cast<int>(json_objects(music_body, "queue").size());
+    }
     for (const std::string &row : json_objects(body, "videos")) {
         Item item;
         item.id = json_string(row, "id");
@@ -1054,6 +1061,7 @@ void HyggeShelfScreen::finish_loading(std::shared_ptr<LoadedShelf> result) {
     videos_ = std::move(result->videos);
     local_ = std::move(result->local);
     stories_ = std::move(result->stories);
+    music_count_ = result->music_count;
     collections_.clear();
     pages_[0] = pages_[1] = pages_[2] = 0;
     if (!videos_.empty()) tab_ = 0;
@@ -1134,7 +1142,7 @@ void HyggeShelfScreen::rebuild_toolbar() {
         }
     }
     const int counts[3] = {
-        -1,
+        music_count_,
         static_cast<int>(videos_.size() + local_.size()),
         static_cast<int>(stories_.size()),
     };
@@ -1149,14 +1157,10 @@ void HyggeShelfScreen::rebuild_toolbar() {
                                         lv_color_hex(active ? p.accent_text : p.accent), 0);
         }
         if (tab_counts_[i]) {
-            if (counts[i] < 0) {
-                lv_obj_set_hidden(tab_counts_[i], true);
-            } else {
-                lv_obj_set_hidden(tab_counts_[i], false);
-                lv_label_set_text(tab_counts_[i], std::to_string(counts[i]).c_str());
-                lv_obj_set_style_text_color(tab_counts_[i],
-                                            lv_color_hex(active ? p.accent_text : p.muted), 0);
-            }
+            lv_obj_set_hidden(tab_counts_[i], false);
+            lv_label_set_text(tab_counts_[i], std::to_string(counts[i]).c_str());
+            lv_obj_set_style_text_color(tab_counts_[i],
+                                        lv_color_hex(active ? p.accent_text : p.muted), 0);
         }
     }
     const bool health_error = !health_error_.empty();
@@ -1521,6 +1525,7 @@ void HyggeShelfScreen::open_persona_menu() {
         });
     }
     style_row(row);
+    lv_popover_separator_create(pop);
     // Both personas can pick the external Roon zone for Tab5.
     row = lv_popover_row_create(pop, TABLER_CAST, &icon_36, "Zone",
                                 [weak](lv_event_t *) {
@@ -1579,7 +1584,7 @@ void HyggeShelfScreen::open_music_menu() {
         }
     };
     lv_obj_t *row = lv_popover_row_create(
-        pop, TABLER_MUSIC, &icon_36, "Listening.im",
+        pop, TABLER_MUSIC, &icon_36, "Labs",
         [weak](lv_event_t *) {
             if (auto self = weak.lock()) self->open_music();
         });
@@ -1616,9 +1621,9 @@ void HyggeShelfScreen::open_video_menu() {
         });
     style_row(row);
     lv_popover_row_set_checked(row, tab_ == 0);
-    const std::string local = "Local · " + std::to_string(local_.size());
+    const std::string infuse = "Infuse · " + std::to_string(local_.size());
     row = lv_popover_row_create(
-        pop, TABLER_INFUSE, &icon_36, local.c_str(),
+        pop, TABLER_INFUSE, &icon_36, infuse.c_str(),
         [weak](lv_event_t *) {
             if (auto self = weak.lock()) self->select_tab(1);
         });
