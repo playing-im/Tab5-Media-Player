@@ -40,10 +40,10 @@ struct Palette {
     uint32_t text, muted, accent, border, track, selection, selection_border;
 };
 
-const Palette &palette(bool roon) {
+const Palette &palette() {
     // Light: stone-300 left pane with white cards and stone-300 ID tiles;
-    // white right pane with stone-300 progress track. Hygge keeps her amber
-    // selection; Benben's Roon surface uses blue in both themes.
+    // white right pane with stone-300 progress track. The selected track
+    // outline and its ID text are black in light mode (amber in dark).
     static const Palette light = {
         0xFFFFFF, 0xD6D3D1, 0xFFFFFF, 0xD6D3D1,
         0x1C1917, 0x57534E, 0xF59E0B, 0xD6D3D1, 0xD6D3D1,
@@ -54,17 +54,6 @@ const Palette &palette(bool roon) {
         0xF4EDE2, 0xBFB2A2, 0xF59E0B, 0x3D342B, 0x3A322A,
         0xF59E0B, 0x57534E,
     };
-    static const Palette light_roon = {
-        0xFFFFFF, 0xD6D3D1, 0xFFFFFF, 0xD6D3D1,
-        0x1C1917, 0x57534E, 0x2563EB, 0xD6D3D1, 0xD6D3D1,
-        0x2563EB, 0x2563EB,
-    };
-    static const Palette dark_roon = {
-        0x1B1815, 0x2A241E, 0x1B1815, 0x2A241E,
-        0xF4EDE2, 0xBFB2A2, 0x38BDF8, 0x3D342B, 0x3A322A,
-        0x38BDF8, 0x38BDF8,
-    };
-    if (roon) return settings_shelf_dark() ? dark_roon : light_roon;
     return settings_shelf_dark() ? dark : light;
 }
 
@@ -282,7 +271,7 @@ MusicScreen::CoverImage::~CoverImage() { free_cover(data); }
 std::atomic<MusicScreen::Mode> MusicScreen::active_mode_{ MusicScreen::Mode::Listening };
 
 void MusicScreen::build() {
-    const Palette &p = palette(roon_mode());
+    const Palette &p = palette();
     lv_obj_set_style_bg_color(root_, lv_color_hex(p.bg), 0);
     lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
     lv_obj_set_style_text_color(root_, lv_color_hex(p.text), 0);
@@ -306,18 +295,9 @@ void MusicScreen::build() {
     lv_obj_set_scrollable(list_panel_, false);
     lv_obj_set_clickable(list_panel_, false);
 
-    source_label_ = lv_label_create(list_panel_);
-    lv_obj_set_size(source_label_, kListWidth - 48, lv_font_get_line_height(body_font()));
-    lv_label_set_long_mode(source_label_, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(source_label_, body_font(), 0);
-    lv_obj_set_style_text_color(source_label_, lv_color_hex(p.accent), 0);
-    lv_label_set_text(source_label_, roon_mode() ? "Roon" : "Listening.im");
-    lv_obj_set_clickable(source_label_, false);
-
     list_ = lv_obj_create(list_panel_);
     lv_obj_remove_style_all(list_);
-    lv_obj_set_width(list_, kListWidth - 48);
-    lv_obj_set_flex_grow(list_, 1);
+    lv_obj_set_size(list_, kListWidth - 48, kHeight - 16 - 20);
     lv_obj_set_flex_flow(list_, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(list_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_row(list_, kCardGap, 0);
@@ -349,21 +329,21 @@ void MusicScreen::build() {
     lv_obj_set_hidden(image_, true);
     lv_obj_t *info = lv_obj_create(panel);
     lv_obj_remove_style_all(info);
-    lv_obj_set_size(info, kCoverSize, 2 * lv_font_get_line_height(body_font()));
+    lv_obj_set_size(info, kCoverSize, 48);
     lv_obj_set_flex_flow(info, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(info, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(info, 12, 0);
     lv_obj_set_scrollable(info, false);
     lv_obj_set_clickable(info, false);
-    title_col_ = lv_obj_create(info);
-    lv_obj_remove_style_all(title_col_);
-    lv_obj_set_width(title_col_, 0);
-    lv_obj_set_flex_grow(title_col_, 1);
-    lv_obj_set_height(title_col_, lv_font_get_line_height(body_font()));
-    lv_obj_set_scrollable(title_col_, false);
-    lv_obj_set_clickable(title_col_, false);
-    title_label_ = lv_label_create(title_col_);
+    lv_obj_t *left_col = lv_obj_create(info);
+    lv_obj_remove_style_all(left_col);
+    lv_obj_set_width(left_col, 0);
+    lv_obj_set_flex_grow(left_col, 1);
+    lv_obj_set_height(left_col, lv_font_get_line_height(body_font()));
+    lv_obj_set_scrollable(left_col, false);
+    lv_obj_set_clickable(left_col, false);
+    title_label_ = lv_label_create(left_col);
     lv_obj_set_size(title_label_, LV_PCT(100), lv_font_get_line_height(body_font()));
     lv_label_set_long_mode(title_label_, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(title_label_, LV_TEXT_ALIGN_LEFT, 0);
@@ -375,23 +355,22 @@ void MusicScreen::build() {
     lv_label_set_text(title_label_, "");
     lv_obj_set_clickable(title_label_, false);
     message_label_ = lv_label_create(info);
-    lv_obj_set_width(message_label_, 300);
     lv_label_set_long_mode(message_label_, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_max_width(message_label_, kCoverSize, 0);
+    lv_obj_set_style_max_width(message_label_, 300, 0);
     lv_obj_set_style_text_align(message_label_, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(message_label_, body_font(), 0);
     lv_obj_set_style_text_color(message_label_, lv_color_hex(p.accent), 0);
     lv_label_set_text(message_label_, "");
     lv_obj_set_hidden(message_label_, true);
     lv_obj_set_clickable(message_label_, false);
-    artist_col_ = lv_obj_create(info);
-    lv_obj_remove_style_all(artist_col_);
-    lv_obj_set_width(artist_col_, 0);
-    lv_obj_set_flex_grow(artist_col_, 1);
-    lv_obj_set_height(artist_col_, lv_font_get_line_height(body_font()));
-    lv_obj_set_scrollable(artist_col_, false);
-    lv_obj_set_clickable(artist_col_, false);
-    artist_label_ = lv_label_create(artist_col_);
+    lv_obj_t *right_col = lv_obj_create(info);
+    lv_obj_remove_style_all(right_col);
+    lv_obj_set_width(right_col, 0);
+    lv_obj_set_flex_grow(right_col, 1);
+    lv_obj_set_height(right_col, lv_font_get_line_height(body_font()));
+    lv_obj_set_scrollable(right_col, false);
+    lv_obj_set_clickable(right_col, false);
+    artist_label_ = lv_label_create(right_col);
     lv_obj_set_size(artist_label_, LV_PCT(100), lv_font_get_line_height(body_font()));
     lv_label_set_long_mode(artist_label_, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(artist_label_, LV_TEXT_ALIGN_RIGHT, 0);
@@ -456,7 +435,7 @@ void MusicScreen::build() {
         if (indev) lv_indev_get_point(indev, &press_);
     });
     lv_obj_add_event_fn(gesture_, LV_EVENT_PRESSING, [this](lv_event_t *event) {
-        if (swiped_ || !can_control()) return;
+        if (swiped_) return;
         lv_indev_t *indev = lv_event_get_indev(event);
         if (!indev) return;
         lv_point_t point = {};
@@ -466,15 +445,17 @@ void MusicScreen::build() {
         if (std::abs(dy) >= 80 && std::abs(dy) > std::abs(dx)) {
             swiped_ = true;
             if (dy > 0) {
+                // Downward swipe is always the way back, even when the
+                // station/source is unavailable or rejected.
                 screen_manager.pop();
-            } else {
+            } else if (can_control()) {
                 send_control("volumeup");
             }
             return;
         }
         if (std::abs(dx) < 80 || std::abs(dx) <= std::abs(dy)) return;
         swiped_ = true;
-        send_control(dx > 0 ? "next" : "previous");
+        if (can_control()) send_control(dx > 0 ? "next" : "previous");
     });
     lv_obj_add_event_fn(gesture_, LV_EVENT_CLICKED, [this](lv_event_t *) {
         if (swiped_ || !can_control()) return;
@@ -484,7 +465,6 @@ void MusicScreen::build() {
     // Full-screen loading state, laid out like the shelf's Watching loader:
     // mark, brand line, progress bar and caption centred on the panel.
     loader_ = listening_loader_create(root_, p.bg, p.text, p.muted, p.accent, true);
-    if (loader_.brand) lv_label_set_text(loader_.brand, roon_mode() ? "Roon" : "I'm Listening");
     lv_obj_set_size(loader_.root, LV_PCT(100), LV_PCT(100));
     lv_obj_set_floating(loader_.root, true);
     lv_obj_align(loader_.root, LV_ALIGN_CENTER, 0, 0);
@@ -658,7 +638,8 @@ void MusicScreen::finish_state(bool ok, const std::string &body) {
                                      ? (state.source == "roon" || state.source == "none")
                                      : (state.source == "listening" ||
                                         state.source == "schedule" || state.source == "none");
-    if (!expected_source) {
+    const bool source_rejected = !expected_source;
+    if (source_rejected) {
         // A mode never borrows the other source's current track. In particular,
         // an old station's Roon-first listening response is not Hygge Music.
         State rejected;
@@ -669,6 +650,12 @@ void MusicScreen::finish_state(bool ok, const std::string &body) {
                                        : "Listening.im source unavailable";
         rejected.volume = state.volume;
         state = std::move(rejected);
+        if (!roon_mode() && ++station_failures_ >= 3) {
+            // Do not trap someone on listening when the station keeps
+            // answering with the wrong source: return to the default screen.
+            fallback_to_default();
+            return;
+        }
     }
     if (!initial_state_handled_) {
         initial_state_handled_ = true;
@@ -681,7 +668,7 @@ void MusicScreen::finish_state(bool ok, const std::string &body) {
             send_control("pause", -1, true);
         }
     }
-    station_failures_ = 0;
+    if (!source_rejected) station_failures_ = 0;
     station_ok_ = true;
     state_error_ = state.source == "none";
     apply_state(state);
@@ -691,23 +678,10 @@ void MusicScreen::apply_state(const State &state) {
     state_ = state;
     have_state_ = true;
     state_at_us_ = esp_timer_get_time();
-    const std::string &message = control_message_.empty() ? state.message : control_message_;
-    update_message(message);
-    if (source_label_) {
-        const char *fallback = roon_mode() ? "Roon" : "Listening.im";
-        std::string label = state.source_label.empty() ? fallback : state.source_label;
-        // The body font has no middle-dot glyph; keep source and zone readable.
-        for (std::size_t at = label.find("\xC2\xB7"); at != std::string::npos;
-             at = label.find("\xC2\xB7", at)) {
-            label.replace(at, 2, "-");
-        }
-        // json_string deliberately flattens \uXXXX escapes to '?'; the
-        // station's JSON encoder uses one for its source-label separator.
-        for (std::size_t at = label.find(" ? "); at != std::string::npos;
-             at = label.find(" ? ", at)) {
-            label.replace(at, 3, " - ");
-        }
-        lv_label_set_text(source_label_, label.c_str());
+    if (message_label_) {
+        const std::string &message = control_message_.empty() ? state.message : control_message_;
+        lv_label_set_text(message_label_, message.c_str());
+        lv_obj_set_hidden(message_label_, message.empty());
     }
 
     if (title_label_) lv_label_set_text(title_label_, state.title.c_str());
@@ -772,7 +746,7 @@ void MusicScreen::rebuild_queue() {
     cards_.clear();
     card_icons_.clear();
     lv_obj_clean(list_);
-    const Palette &p = palette(roon_mode());
+    const Palette &p = palette();
     const int card_width = kListWidth - 48;
     constexpr int kIconBox = 48;
     constexpr int kIconGap = 14;
@@ -852,7 +826,7 @@ void MusicScreen::rebuild_queue() {
 
 void MusicScreen::update_queue_selection() {
     if (cards_.empty()) return;
-    const Palette &p = palette(roon_mode());
+    const Palette &p = palette();
     for (std::size_t i = 0; i < cards_.size(); i++) {
         const bool active = static_cast<int>(i) == state_.index;
         lv_obj_set_style_border_width(cards_[i], active ? 2 : 1, 0);
@@ -1149,8 +1123,9 @@ void MusicScreen::control_task(void *arg) {
                 self->control_message_ = error;
                 if (!state_body.empty()) {
                     self->finish_state(true, state_body);
-                } else {
-                    self->update_message(self->control_message_);
+                } else if (self->message_label_) {
+                    lv_label_set_text(self->message_label_, error.c_str());
+                    lv_obj_set_hidden(self->message_label_, error.empty());
                 }
                 self->schedule_state();
             }
@@ -1240,20 +1215,9 @@ void MusicScreen::update_loader() {
     listening_loader_set_active(loader_, loading);
 }
 
-void MusicScreen::update_message(const std::string &message) {
-    if (!message_label_) return;
-    const bool has_metadata = have_state_ && (!state_.title.empty() || !state_.artist.empty());
-    const bool full_width = !message.empty() && !has_metadata;
-    if (title_col_) lv_obj_set_hidden(title_col_, full_width);
-    if (artist_col_) lv_obj_set_hidden(artist_col_, full_width);
-    lv_obj_set_width(message_label_, full_width ? kCoverSize : 300);
-    lv_label_set_long_mode(message_label_, full_width ? LV_LABEL_LONG_MODE_WRAP
-                                                      : LV_LABEL_LONG_MODE_DOTS);
-    lv_label_set_text(message_label_, message.c_str());
-    lv_obj_set_hidden(message_label_, message.empty());
-}
-
 void MusicScreen::set_status(const char *text) {
     control_message_.clear();
-    update_message(text ? text : "");
+    if (!message_label_) return;
+    lv_label_set_text(message_label_, text ? text : "");
+    lv_obj_set_hidden(message_label_, !text || !*text);
 }

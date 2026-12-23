@@ -120,7 +120,6 @@ private:
     void send_control(const char *control, int index = -1, bool silent = false);
     void update_progress();
     void set_status(const char *text);
-    void update_message(const std::string &message);
     void fallback_to_default();
     void update_loader();
     const char *mode_name() const { return mode_ == Mode::Roon ? "roon" : "listening"; }
@@ -134,7 +133,6 @@ private:
     std::string shown_queue_;
     int scrolled_index_ = -2;
 
-    lv_obj_t *source_label_ = nullptr;
     lv_obj_t *cover_slot_ = nullptr;
     lv_obj_t *image_ = nullptr;
     lv_obj_t *gesture_ = nullptr;
@@ -145,8 +143,6 @@ private:
     lv_obj_t *progress_fill_ = nullptr;
     lv_obj_t *time_current_ = nullptr;
     lv_obj_t *time_duration_ = nullptr;
-    lv_obj_t *title_col_ = nullptr;
-    lv_obj_t *artist_col_ = nullptr;
     lv_obj_t *title_label_ = nullptr;
     lv_obj_t *artist_label_ = nullptr;
     lv_obj_t *message_label_ = nullptr;

@@ -822,8 +822,8 @@ The light theme follows the stone scale app-wide: in Music the left pane is
 stone-300 with white playlist cards and stone-300 number tiles, and the right
 pane is white with a stone-300 progress track; other light screens use a
 stone-300 page background so white cards stay distinct (stone-900/600 text). The shelf-embedded Settings screen's top-left back label
-reads "Settings". The left 512 px pane starts with the source/zone label,
-then the opaque `queue` playlist: scrollable track cards (rounded number tile `01`, `02`, … + title + artist),
+reads "Settings". The left 512 px pane is the
+opaque `queue` playlist (no header row): scrollable track cards (rounded number tile `01`, `02`, … + title + artist),
 the current `index` outlined in the selection border colour (dark grey in light mode, darker grey in dark) with its number bolded in the selection text colour (black in light mode, amber in dark); tapping a card sends `select` with its index and
 the list scrolls the active card into view. The first card starts at y=16, the same top offset as
 the right-pane cover. The 768 px right pane stacks, with
@@ -840,18 +840,16 @@ on entry. There are no transport buttons: a transparent gesture layer over
 the whole right pane mirrors P4X — tap = play/pause, swipe left/right =
 previous/next, swipe up = volumeup, swipe down = exit Music (pop back to the
 shelf/playlist page) — and tapping a playlist
-card sends `select` through `POST /music/control`. The title/artist row is split into two equal flex halves with an accent-coloured message
-label between them (centred) for `control_message_ || state.message`. When
-there is no track metadata the message takes the full row and wraps to two
-lines, so an unpaired bridge, a missing pinned zone and `Between tracks` stay
-visible. The source label uses an ASCII hyphen instead of a middle dot because
-the body font lacks that glyph (and the small JSON parser flattens its escape).
-While the station is unavailable the progress track stays visible as an empty bar with `--:--`
+card sends `select` through `POST /music/control`. The title/artist row is split into two equal flex halves with an amber message
+label between them (centred) for station errors/loading. While the station is
+unavailable the progress track stays visible as an empty bar with `--:--`
 times; the resting schedule poster also shows an empty bar with `0:00` and the
 first timetable track's duration; playlist/gesture track switching is ignored
-until a state fetch succeeds again. Three failed polls in a row leave listening
-mode and open Hygge's quote. Roon keeps its honest error surface instead of
-falling back to another screen or source. A 250 ms timer advances the progress bar
+until a state fetch succeeds again. Three failed polls in a row (or a repeated
+wrong-source response in listening mode) leave listening and open Hygge's
+quote. Roon keeps its error surface instead of falling back to another screen
+or source. A downward swipe always returns to the shelf, even when the station
+or source is unavailable. A 250 ms timer advances the progress bar
 locally from `position`/`duration` between the 1 s state polls.
 
 State is polled by a worker task (never on the LVGL task); a control response
@@ -874,7 +872,8 @@ stream opens without waiting for the 1 s poll;
 restored on exit. A `schedule` state is the portal timetable resting poster;
 its play button starts that hour's window on the local listening player.
 
-`MusicScreen::Mode::Roon` uses the same layout with Benben's blue accent, but
+`MusicScreen::Mode::Roon` keeps the original Music layout and palette
+unchanged (no blue selection border and no extra source header), but
 constructs every state request and control with `mode=roon` and accepts only
 `source=roon` (plus `source=none` for pairing/zone errors). A listening or
 schedule response is rejected rather than borrowed. Its playback metadata is
