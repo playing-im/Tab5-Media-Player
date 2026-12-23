@@ -10,7 +10,6 @@
 #include "settings.hpp"
 #include "widgets.hpp"
 
-#include <cstdio>
 #include <cstdlib>
 
 namespace {
@@ -121,6 +120,10 @@ void PortalTabView::build_view(const char *title) {
 void PortalTabView::onEnter() {
     eco_screen::hold_awake(true);
     wake_avatar_.refresh_theme(settings_shelf_dark(), settings_shelf_benben());
+    // Every tab enters with its chrome hidden: switching back to a tab whose
+    // chrome was revealed before leaving must not leave a stale bar without
+    // the Portal tab strip.
+    hide_chrome();
     if (!chrome_timer_) {
         chrome_timer_ = lv_timer_create([](lv_timer_t *timer) {
             auto *self = static_cast<PortalTabView *>(lv_timer_get_user_data(timer));

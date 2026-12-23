@@ -38,6 +38,11 @@ void PortalEventsView::build_content() {
                           LV_FLEX_ALIGN_CENTER);
     portal_label(goal_strip_, "GOAL", portal_body_font(), p.accent);
     goal_title_ = portal_label(goal_strip_, "", portal_body_font(), p.text);
+    // A long goal title must not push the summary off the strip: the title
+    // gets a fixed single-line slot with dots, the summary takes the rest.
+    lv_obj_set_width(goal_title_, 560);
+    lv_obj_set_height(goal_title_, lv_font_get_line_height(portal_body_font()) + 4);
+    lv_label_set_long_mode(goal_title_, LV_LABEL_LONG_MODE_DOTS);
     goal_summary_ = portal_label(goal_strip_, "", portal_body_font(), p.muted);
     lv_obj_set_flex_grow(goal_summary_, 1);
     lv_label_set_long_mode(goal_summary_, LV_LABEL_LONG_MODE_DOTS);

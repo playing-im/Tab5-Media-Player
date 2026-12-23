@@ -447,6 +447,9 @@ void PlannerScreen::onEnter() {
     eco_screen::hold_awake(true);
     const bool benben = settings_shelf_benben();
     wake_avatar_.refresh_theme(settings_shelf_dark(), benben);
+    // Entering the Planner tab (including returning from another portal tab)
+    // always starts with hidden chrome, like the other Portal tabs.
+    hide_chrome();
     if (!chrome_timer_) {
         chrome_timer_ = lv_timer_create([](lv_timer_t *timer) {
             auto *self = static_cast<PlannerScreen *>(lv_timer_get_user_data(timer));

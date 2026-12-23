@@ -19,6 +19,7 @@ protected:
     void build_content() override;
     void enter_content() override { start_probe(); }
     void exit_content() override;
+    bool on_tap(const lv_point_t &point) override;
     void on_swipe(int direction) override { change_day(direction); }
     void on_center_step(int delta) override { change_day(delta); }
 

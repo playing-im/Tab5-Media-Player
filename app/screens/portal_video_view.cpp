@@ -93,6 +93,18 @@ void PortalVideoView::show_status(const std::string &text) {
     lv_label_set_text(status_label_, text.c_str());
 }
 
+bool PortalVideoView::on_tap(const lv_point_t &point) {
+    (void)point;
+    // The first probe can fail with the station unreachable, leaving no date
+    // to step from; a tap retries the probe instead of only toggling chrome.
+    if (date_.empty() && !loading_.load()) {
+        show_status("Checking...");
+        start_probe();
+        return true;
+    }
+    return false;
+}
+
 void PortalVideoView::start_probe() {
     const uint32_t gen = generation_.fetch_add(1) + 1;
     loading_.store(true);
