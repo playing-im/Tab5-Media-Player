@@ -183,7 +183,7 @@ bool http_call(const char *method, const char *path, const char *body,
 }
 
 bool http_get_binary(const char *path, uint8_t *dest, size_t capacity,
-                     size_t *written) {
+                     size_t *written, int timeout_seconds) {
     if (!dest || capacity == 0 || !written) return false;
     *written = 0;
 #ifdef ESP_PLATFORM
@@ -191,10 +191,11 @@ bool http_get_binary(const char *path, uint8_t *dest, size_t capacity,
 #endif
     const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (fd < 0) return false;
-    timeval timeout = { 10, 0 };
+    const int connect_timeout = timeout_seconds > 0 ? timeout_seconds : 10;
+    timeval timeout = { connect_timeout, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-    if (!connect_with_timeout(fd, station_host(), station_port(), 10)) {
+    if (!connect_with_timeout(fd, station_host(), station_port(), connect_timeout)) {
         close(fd);
         return false;
     }

@@ -13,4 +13,8 @@ public:
 
 private:
     std::function<void(const std::string &)> on_select_;
+    lv_obj_t *avatar_slots_[2] = {nullptr, nullptr};
+    lv_obj_t *avatar_placeholders_[2] = {nullptr, nullptr};
+
+    void start_activity_avatars();
 };

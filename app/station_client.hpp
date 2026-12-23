@@ -40,7 +40,7 @@ bool connect_with_timeout(int fd, const char *host, uint16_t port, int timeout_s
 // GET a binary body directly into a caller-owned buffer (e.g. PSRAM), avoiding
 // a large temporary allocation on the internal heap.
 bool http_get_binary(const char *path, uint8_t *dest, size_t capacity,
-                     size_t *written);
+                     size_t *written, int timeout_seconds = 10);
 
 // Stream a GET body chunk by chunk to on_chunk. The callback returns false
 // to abort early. timeout_seconds covers the header wait (TTS synthesis can

@@ -3,6 +3,11 @@
 
 #include "bsp.h"
 #include "esp_log.h"
+#include "heap_info.hpp"
+#include "lvgl.hpp"
+#include "media/image_codec.hpp"
+#include "screens/image_object.hpp"
+#include "station_client.hpp"
 #include "media_controls.hpp"
 #include "resources.h"
 #include "screen_manager.hpp"
@@ -10,7 +15,12 @@
 #include "widgets.hpp"
 
 #include <cstdlib>
+#include <cstring>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include <array>
 #include <memory>
+#include <vector>
 
 namespace {
 
@@ -89,17 +99,17 @@ void AvatarChooserScreen::build() {
 
     const bool current_benben = settings_shelf_benben();
     auto add_card = [&](const char *name, bool benben, const void *image,
-                        uint32_t name_color) {
+                        uint32_t name_color, int slot_index) {
         lv_obj_t *button = lv_button_create(body);
         lv_obj_remove_style_all(button);
-        lv_obj_set_size(button, 360, 430);
+        lv_obj_set_size(button, 400, 470);
         lv_obj_set_style_bg_color(button, lv_color_hex(p.card), 0);
         lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(button, 32, 0);
-        lv_obj_set_style_border_width(button, (current_benben == benben) ? 4 : 0, 0);
+        lv_obj_set_style_border_width(button, (current_benben == benben) ? 2 : 0, 0);
         lv_obj_set_style_border_color(button, lv_color_hex(name_color), 0);
         lv_obj_set_style_shadow_width(button, 0, 0);
-        lv_obj_set_style_pad_all(button, 24, 0);
+        lv_obj_set_style_pad_all(button, 20, 0);
         lv_obj_set_style_bg_color(button, lv_color_hex(p.muted), LV_STATE_PRESSED);
         lv_obj_set_style_bg_opa(button, LV_OPA_30, LV_STATE_PRESSED);
         lv_obj_set_flex_flow(button, LV_FLEX_FLOW_COLUMN);
@@ -108,20 +118,27 @@ void AvatarChooserScreen::build() {
         lv_obj_set_style_pad_row(button, 18, 0);
         lv_obj_set_scrollable(button, false);
 
-        lv_obj_t *avatar = lv_image_create(button);
+        lv_obj_t *slot = lv_obj_create(button);
+        lv_obj_remove_style_all(slot);
+        lv_obj_set_size(slot, 320, 320);
+        lv_obj_set_style_bg_opa(slot, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(slot, 0, 0);
+        lv_obj_set_style_pad_all(slot, 0, 0);
+        lv_obj_set_scrollable(slot, false);
+        lv_obj_set_clickable(slot, false);
+        avatar_slots_[slot_index] = slot;
+        lv_obj_t *avatar = lv_image_create(slot);
         lv_image_set_src(avatar, image);
+        lv_obj_center(avatar);
         lv_obj_set_clickable(avatar, false);
+        lv_obj_set_hidden(avatar, true);
+        avatar_placeholders_[slot_index] = avatar;
 
         lv_obj_t *label = lv_label_create(button);
         lv_label_set_text(label, benben ? "Benben" : "Hygge");
         lv_obj_set_style_text_font(label, &lv_font_montserrat_32, 0);
         lv_obj_set_style_text_color(label, lv_color_hex(name_color), 0);
         lv_obj_set_clickable(label, false);
-
-        lv_obj_t *hint = lv_label_create(button);
-        lv_label_set_text(hint, (current_benben == benben) ? "Current" : "Tap to switch");
-        lv_obj_set_style_text_color(hint, lv_color_hex(p.muted), 0);
-        lv_obj_set_clickable(hint, false);
 
         lv_obj_add_event_fn(button, LV_EVENT_CLICKED, [this, benben](lv_event_t *) {
             auto callback = on_select_;
@@ -132,8 +149,78 @@ void AvatarChooserScreen::build() {
 
     add_card("Benben", true,
              dark ? &benben_avatar_dark_large : &benben_avatar_light_large,
-             0x38BDF8);
+             0x38BDF8, 0);
     add_card("Hygge", false,
              dark ? &haji_avatar_dark_large : &haji_avatar_light_large,
-             0xF59E0B);
+             0xF59E0B, 1);
+    start_activity_avatars();
+}
+
+namespace {
+constexpr int kActivityAvatarSide = 320;
+}  // namespace
+
+void AvatarChooserScreen::start_activity_avatars() {
+    struct Context {
+        std::weak_ptr<AvatarChooserScreen> weak;
+    };
+    auto *context = new Context{
+        std::static_pointer_cast<AvatarChooserScreen>(shared_from_this())};
+    auto run = [](void *arg) {
+        auto *context = static_cast<Context *>(arg);
+        const std::weak_ptr<AvatarChooserScreen> weak = context->weak;
+        delete context;
+        for (int i = 0; i < 2; i++) {
+            const char *member = i == 0 ? "benben" : "hygge";
+            const std::string path = std::string("/avatar-activity?member=") + member;
+            auto response = std::make_shared<std::string>();
+            bool got = station::http_call("GET", path.c_str(), nullptr, response.get());
+            if (!got || response->empty()) {
+                lv_lock();
+                lv_async_call([weak, i] {
+                    auto self = weak.lock();
+                    if (self && self->avatar_placeholders_[i])
+                        lv_obj_set_hidden(self->avatar_placeholders_[i], false);
+                });
+                lv_unlock();
+                continue;
+            }
+            std::shared_ptr<ImagePixels> pixels = image_decode(
+                reinterpret_cast<const uint8_t *>(response->data()), response->size(),
+                ImageSize{kActivityAvatarSide, kActivityAvatarSide}, false,
+                ImageOrientation::None, nullptr);
+            if (!pixels) {
+                lv_lock();
+                lv_async_call([weak, i] {
+                    auto self = weak.lock();
+                    if (self && self->avatar_placeholders_[i])
+                        lv_obj_set_hidden(self->avatar_placeholders_[i], false);
+                });
+                lv_unlock();
+                continue;
+            }
+            lv_lock();
+            lv_async_call([weak, i, pixels] {
+                auto self = weak.lock();
+                if (!self || !self->avatar_slots_[i]) return;
+                lv_obj_clean(self->avatar_slots_[i]);
+                image_object_create(self->avatar_slots_[i], pixels);
+            });
+            lv_unlock();
+        }
+#ifdef ESP_PLATFORM
+        vTaskDeleteWithCaps(nullptr);
+#else
+        vTaskDelete(nullptr);
+#endif
+    };
+#ifdef ESP_PLATFORM
+    const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
+        run, "avatar_activity", 12288, context, 2, nullptr, tskNO_AFFINITY,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    const BaseType_t created =
+        xTaskCreate(run, "avatar_activity", 12288, context, 2, nullptr);
+#endif
+    if (created != pdPASS) delete context;
 }
