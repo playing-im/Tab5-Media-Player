@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 
+#include "portal_screen.hpp"
 #include "screen.hpp"
 #include "station_client.hpp"
 #include "watching_loader.hpp"
@@ -21,6 +22,7 @@ public:
     // Mode entry points, also used by local voice-action routing.
     void open_clock();
     void open_planner();
+    void open_portal_tab(PortalTab tab);
     void open_music();
     void open_quote();
     void open_avatar_chooser();

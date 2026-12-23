@@ -22,6 +22,9 @@ public:
     explicit PlannerScreen(std::function<void()> on_avatar_click = {})
         : on_avatar_click_(std::move(on_avatar_click)) {}
 
+    /** Optional hook the Portal screen uses to mirror its tab strip. */
+    void set_on_chrome(std::function<void(bool)> callback) { on_chrome_ = std::move(callback); }
+
     void build() override;
     void onEnter() override;
     void onExit() override;
@@ -92,6 +95,7 @@ private:
     std::vector<HitTarget> hits_;
     std::string week_request_;
     std::function<void()> on_avatar_click_;
+    std::function<void(bool)> on_chrome_;
     std::atomic<uint32_t> generation_{ 0 };
     std::atomic<bool> loading_{ false };
     bool show_dates_ = false;

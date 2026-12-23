@@ -477,6 +477,7 @@ void PlannerScreen::show_chrome() {
     chrome_visible_ = true;
     chrome_until_ms_ = lv_tick_get() + kChromeHoldMs;
     wake_avatar_.flash(kChromeHoldMs);
+    if (on_chrome_) on_chrome_(true);
 }
 
 void PlannerScreen::hide_chrome() {
@@ -484,6 +485,7 @@ void PlannerScreen::hide_chrome() {
     if (week_group_) lv_obj_set_hidden(week_group_, true);
     chrome_visible_ = false;
     wake_avatar_.clear_flash();
+    if (on_chrome_) on_chrome_(false);
 }
 
 void PlannerScreen::update_week_label() {

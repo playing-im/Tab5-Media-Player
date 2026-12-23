@@ -25,6 +25,10 @@ enum class ActionKind {
     Chooser,
     Clock,
     Planner,
+    Schedule,
+    Events,
+    Diary,
+    VideoDay,
     Quote,
     Music,
     Video,
@@ -45,6 +49,14 @@ const ActionDef kActions[] = {
     {"avatar", ActionKind::Chooser, nullptr},
     {"clock", ActionKind::Clock, nullptr},
     {"planner", ActionKind::Planner, nullptr},
+    {"schedule", ActionKind::Schedule, nullptr},
+    {"agenda", ActionKind::Schedule, nullptr},
+    {"events", ActionKind::Events, nullptr},
+    {"comingup", ActionKind::Events, nullptr},
+    {"diary", ActionKind::Diary, nullptr},
+    {"journal", ActionKind::Diary, nullptr},
+    {"videoday", ActionKind::VideoDay, nullptr},
+    {"dailyvideo", ActionKind::VideoDay, nullptr},
     {"quote", ActionKind::Quote, nullptr},
     {"music", ActionKind::Music, nullptr},
     {"listening", ActionKind::Music, nullptr},
@@ -132,7 +144,19 @@ void dispatch_ui(ActionKind kind) {
             screen_manager.pop();
             return;
         }
-        (void)current;
+        // A Portal tab action on the Portal screen switches the tab in place
+        // (T1): no new screen is pushed, the day/week cursor and cached views
+        // stay. Anything else falls through to the usual top() + open path.
+        if (current && current == PortalScreen::current()) {
+            switch (kind) {
+                case ActionKind::Planner: PortalScreen::current()->show_tab(PortalTab::Planner); return;
+                case ActionKind::Schedule: PortalScreen::current()->show_tab(PortalTab::Schedule); return;
+                case ActionKind::Events: PortalScreen::current()->show_tab(PortalTab::Events); return;
+                case ActionKind::Diary: PortalScreen::current()->show_tab(PortalTab::Diary); return;
+                case ActionKind::VideoDay: PortalScreen::current()->show_tab(PortalTab::Video); return;
+                default: break;
+            }
+        }
         // The app's root screen is always HyggeShelfScreen; top() returns to
         // it from any mode screen (a no-op on the root). RTTI is disabled.
         screen_manager.top();
@@ -142,6 +166,10 @@ void dispatch_ui(ActionKind kind) {
             case ActionKind::Chooser: shelf->open_avatar_chooser(); break;
             case ActionKind::Clock: shelf->open_clock(); break;
             case ActionKind::Planner: shelf->open_planner(); break;
+            case ActionKind::Schedule: shelf->open_portal_tab(PortalTab::Schedule); break;
+            case ActionKind::Events: shelf->open_portal_tab(PortalTab::Events); break;
+            case ActionKind::Diary: shelf->open_portal_tab(PortalTab::Diary); break;
+            case ActionKind::VideoDay: shelf->open_portal_tab(PortalTab::Video); break;
             case ActionKind::Quote: shelf->open_quote(); break;
             case ActionKind::Music: shelf->open_music(); break;
             case ActionKind::Video: shelf->open_video_tab(); break;

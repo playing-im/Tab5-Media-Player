@@ -1457,9 +1457,9 @@ void HyggeShelfScreen::open_persona_menu() {
             if (auto self = weak.lock()) self->open_clock();
         });
         style_row(row);
-        // The planner sits under Clock: Benben's week board (the portal's
-        // planner, 7 day columns of 9 two-hour bands).
-        row = lv_popover_row_create(pop, TABLER_LAYOUT_GRID, &icon_36, "Planner",
+        // The Portal sits under Clock: one screen with the five home tabs
+        // (Planner, Schedule, Events, Diary, Video).
+        row = lv_popover_row_create(pop, TABLER_LAYOUT_GRID, &icon_36, "Portal",
                                     [weak](lv_event_t *) {
             if (auto self = weak.lock()) self->open_planner();
         });
@@ -1474,9 +1474,9 @@ void HyggeShelfScreen::open_persona_menu() {
             if (auto self = weak.lock()) self->open_music();
         });
         style_row(row);
-        // Hygge's own week board (the same Planner screen; the feed reads
-        // Hygge's portal and the palette is Hygge's amber one).
-        row = lv_popover_row_create(pop, TABLER_LAYOUT_GRID, &icon_36, "Planner",
+        // Hygge's own Portal (the same screen; the feeds read Hygge's portal
+        // and the palette is Hygge's amber one).
+        row = lv_popover_row_create(pop, TABLER_LAYOUT_GRID, &icon_36, "Portal",
                                     [weak](lv_event_t *) {
             if (auto self = weak.lock()) self->open_planner();
         });
@@ -1523,10 +1523,15 @@ void HyggeShelfScreen::open_clock() {
 }
 
 void HyggeShelfScreen::open_planner() {
+    open_portal_tab(PortalTab::Planner);
+}
+
+void HyggeShelfScreen::open_portal_tab(PortalTab tab) {
     std::weak_ptr<HyggeShelfScreen> weak = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
-    screen_manager.push(std::make_shared<PlannerScreen>([weak] {
+    // T1: one Portal screen with the five tabs (Planner first by default).
+    screen_manager.push(std::make_shared<PortalScreen>(tab, [weak] {
         if (auto self = weak.lock()) {
-            // Tapping the planner's avatar returns to the shelf and opens its
+            // Tapping the portal's avatar returns to the shelf and opens its
             // persona menu (the same popover the shelf's avatar opens).
             screen_manager.pop();
             self->open_persona_menu();

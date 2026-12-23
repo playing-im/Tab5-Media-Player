@@ -43,7 +43,11 @@ const VoiceCommandDef kCommands[] = {
     {18, "stop"},        // STOP
     {19, "local"},       // INFUSE / LOCAL (shelf Local tab)
     {20, "reading"},     // READING / STORIES / STORY / BOOKS (shelf Stories tab)
-    {21, "planner"},     // PLANNER / CALENDAR / SCHEDULE (the week board)
+    {21, "planner"},     // PLANNER / CALENDAR (the week board)
+    {22, "schedule"},    // SCHEDULE / AGENDA (the day agenda)
+    {23, "events"},      // EVENTS / COMING UP (the outward week board)
+    {24, "diary"},       // DIARY / JOURNAL (the weekly diary cards)
+    {25, "videoday"},    // TODAY'S VIDEO / DAILY VIDEO (the day's broadcast)
 };
 
 const char *action_for_id(int id) {

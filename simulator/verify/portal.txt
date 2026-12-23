@@ -1,0 +1,59 @@
+# Portal: five home tabs in one screen (T1).
+# Note: harness tap coordinates are the panel's RAW 720x1280 frame (the
+# simulator boots rotated): raw_x = logical_y, raw_y = 1280 - logical_x.
+wait 500
+settle 4000
+voicecmd planner
+wait 4000
+capture portal_00_planner.jpg
+# Tap the board to reveal the chrome and the five-tab strip.
+tap 400 640
+wait 600
+capture portal_01_strip.jpg
+# Tap the Schedule chip in the strip (logical 520,104 -> raw 104,760).
+tap 104 760
+wait 3500
+capture portal_02_schedule.jpg
+# Voice switches tabs in place (no new screen).
+voicecmd events
+wait 3500
+capture portal_03_events.jpg
+voicecmd diary
+wait 3500
+capture portal_04_diary_current.jpg
+# Reveal the chrome on Diary, then step back six weeks to wk46.
+tap 400 640
+wait 600
+tap 40 754
+wait 500
+tap 40 754
+wait 500
+tap 40 754
+wait 500
+tap 40 754
+wait 500
+tap 40 754
+wait 500
+tap 40 754
+wait 500
+# First render of the week on the host takes a few seconds; then the page
+# arrives through the diary meta + page fetches.
+wait 25000
+capture portal_05_diary_w46.jpg
+# Swipe right (logical) = next page. The harness pointer steps need a small
+# pause between them so LVGL sees the PRESSING movement (not a click).
+down 400 1080
+wait 250
+move 400 640
+wait 250
+move 400 180
+wait 250
+up
+wait 2500
+capture portal_06_diary_page2.jpg
+voicecmd videoday
+wait 3500
+capture portal_07_video.jpg
+voicecmd exit
+wait 1500
+capture portal_08_back.jpg
