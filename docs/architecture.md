@@ -1061,7 +1061,9 @@ Roon audio while saving captures (`nix develop -c python3
 simulator/verify_roon.py`). `simulator/verify_music_idle.py` shortens only the
 simulator's quiet-clock timeout and checks Roon pause timeout, playing
 keepalive, paused track-change reset and Listening.im pause timeout against
-the same mock (`nix develop -c python3 simulator/verify_music_idle.py`).
+the same mock. Every timeout also compares the panel with a fresh Clock/Quote
+capture, and a second Hygge instance covers the Quote fallback (`nix develop
+-c python3 simulator/verify_music_idle.py`).
 `esp_sr/check_commands.py` guards the phrase-id →
 action table against `commands_en.txt`, including ID 5's ROON mapping and the
 retirement of the old spoken HIFI phrase.
