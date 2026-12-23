@@ -401,7 +401,8 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
                 assert control["mode"] in ("roon", "listening"), control
                 assert control["mode"] != "hifi", control
             print(
-                "PASS: menu + roon/hifi voice + transport + source/zone errors; "
+                "PASS: menu + roon voice (+ hifi action compat) + transport + "
+                "source/zone errors; "
                 f"{capture_number} captures, {len(station.controls)} controls, no local audio",
                 flush=True,
             )
