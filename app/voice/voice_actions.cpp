@@ -99,6 +99,7 @@ const ActionDef *find_action(const char *name) {
 struct ControlTaskContext {
     std::string control;
     std::string mode;
+    std::string member;
 };
 
 void control_task(void *arg) {
@@ -108,10 +109,12 @@ void control_task(void *arg) {
         auto *context = static_cast<ControlTaskContext *>(arg);
         const std::string control = context->control;
         const std::string mode = context->mode;
+        const std::string member = context->member;
         delete context;
         const std::string theme = settings_shelf_dark() ? "dark" : "light";
         const std::string body = "{\"control\":\"" + control + "\",\"mode\":\"" + mode +
-                                 "\",\"theme\":\"" + theme + "\"}";
+                                 "\",\"theme\":\"" + theme + "\",\"member\":\"" +
+                                 member + "\"}";
         std::string response;
         const bool ok = station::http_call("POST", "/music/control", body.c_str(), &response);
         if (ok) {
@@ -130,14 +133,9 @@ void control_task(void *arg) {
 
 void post_control(const char *control) {
     const bool roon = MusicScreen::roon_active();
-    if (settings_shelf_benben() && !roon) {
-        // Benben has no listening surface to fall back to. Transport belongs
-        // to Roon only while that mode owns the screen.
-        ESP_LOGW(kTAG, "transport ignored: Benben Roon is not active");
-        return;
-    }
     const char *mode = roon ? "roon" : "listening";
-    auto *context = new ControlTaskContext{control ? control : "", mode};
+    const char *member = settings_shelf_benben() ? "benben" : "hygge";
+    auto *context = new ControlTaskContext{control ? control : "", mode, member};
 #ifdef ESP_PLATFORM
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
         control_task, "voice_ctl", 8192, context, 2, nullptr, tskNO_AFFINITY,
@@ -157,17 +155,9 @@ void dispatch_ui(ActionKind kind) {
             screen_manager.pop();
             return;
         }
-        // Source ownership is exclusive: Benben has Roon, Hygge has Music.
-        // Reject before top() so an invalid persona action cannot close the
-        // current surface or accidentally start the other source's timetable.
-        if (kind == ActionKind::Roon && !settings_shelf_benben()) {
-            ESP_LOGW(kTAG, "roon rejected while Hygge is active");
-            return;
-        }
-        if (kind == ActionKind::Music && settings_shelf_benben()) {
-            ESP_LOGW(kTAG, "listening rejected while Benben is active");
-            return;
-        }
+        // Tab5 lets both personas use Listening.im and Roon; the host
+        // timetable still follows the active avatar through the member
+        // parameter the music screen sends.
         // A Portal tab action on the Portal screen switches the tab in place
         // (T1): no new screen is pushed, the day/week cursor and cached views
         // stay. Anything else falls through to the usual top() + open path.

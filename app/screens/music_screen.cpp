@@ -43,18 +43,30 @@ struct Palette {
 const Palette &palette() {
     // Light: stone-300 left pane with white cards and stone-300 ID tiles;
     // white right pane with stone-300 progress track. The selected track
-    // outline and its ID text are black in light mode (amber in dark).
-    static const Palette light = {
+    // outline and its ID text are black in light mode (avatar accent in dark).
+    static const Palette light_hygge = {
         0xFFFFFF, 0xD6D3D1, 0xFFFFFF, 0xD6D3D1,
         0x1C1917, 0x57534E, 0xF59E0B, 0xD6D3D1, 0xD6D3D1,
         0x1C1917, 0x44403C,
     };
-    static const Palette dark = {
+    static const Palette dark_hygge = {
         0x1B1815, 0x2A241E, 0x1B1815, 0x2A241E,
         0xF4EDE2, 0xBFB2A2, 0xF59E0B, 0x3D342B, 0x3A322A,
         0xF59E0B, 0x57534E,
     };
-    return settings_shelf_dark() ? dark : light;
+    static const Palette light_benben = {
+        0xFFFFFF, 0xD6D3D1, 0xFFFFFF, 0xD6D3D1,
+        0x1C1917, 0x57534E, 0x38BDF8, 0xD6D3D1, 0xD6D3D1,
+        0x1C1917, 0x44403C,
+    };
+    static const Palette dark_benben = {
+        0x1B1815, 0x2A241E, 0x1B1815, 0x2A241E,
+        0xF4EDE2, 0xBFB2A2, 0x38BDF8, 0x3D342B, 0x3A322A,
+        0x38BDF8, 0x57534E,
+    };
+    const bool benben = settings_shelf_benben();
+    if (settings_shelf_dark()) return benben ? dark_benben : dark_hygge;
+    return benben ? light_benben : light_hygge;
 }
 
 const lv_font_t *body_font() {
@@ -475,6 +487,7 @@ void MusicScreen::build() {
 void MusicScreen::onEnter() {
     active_mode_.store(mode_);
     theme_ = settings_shelf_dark() ? "dark" : "light";
+    member_ = settings_shelf_benben() ? "benben" : "hygge";
     wake_avatar_.refresh_theme(settings_shelf_dark(), settings_shelf_benben());
     saved_volume_ = audio_output_volume();
     if (!state_timer_) {
@@ -536,7 +549,9 @@ void MusicScreen::schedule_state() {
     state_fetching_.store(true);
     auto self = std::static_pointer_cast<MusicScreen>(shared_from_this());
     const uint32_t serial = state_serial_.fetch_add(1) + 1;
-    auto *context = new StateTaskContext{ self, generation_.load(), serial, mode_name(), theme_ };
+    auto *context = new StateTaskContext{
+        self, generation_.load(), serial, mode_name(), theme_, member_,
+    };
 #ifdef ESP_PLATFORM
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
         state_task, "music_state", 12288, context, 2, nullptr, tskNO_AFFINITY,
@@ -561,8 +576,10 @@ void MusicScreen::state_task(void *arg) {
         const uint32_t serial = context->serial;
         const std::string mode = context->mode;
         const std::string theme = context->theme;
+        const std::string member = context->member;
         delete context;
-        const std::string path = "/music/state?mode=" + mode + "&theme=" + theme;
+        const std::string path =
+            "/music/state?mode=" + mode + "&theme=" + theme + "&member=" + member;
         std::string body;
         station::CallStatus status = station::CallStatus::Ok;
         const bool ok = station::http_call("GET", path.c_str(), nullptr, &body, &status);
@@ -973,7 +990,7 @@ void MusicScreen::start_audio(const State &state) {
     update_loader();
     auto self = std::static_pointer_cast<MusicScreen>(shared_from_this());
     auto *context = new AudioTaskContext{
-        self, gen, state.track_id, state.position, state.volume,
+        self, gen, state.track_id, member_, state.position, state.volume,
     };
 #ifdef ESP_PLATFORM
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
@@ -1001,6 +1018,7 @@ void MusicScreen::audio_task(void *arg) {
         auto *context = static_cast<AudioTaskContext *>(arg);
         const std::weak_ptr<MusicScreen> weak = context->weak;
         const uint32_t gen = context->generation;
+        const std::string member = context->member;
         const double offset = context->offset;
         const int volume = context->volume;
         delete context;
@@ -1043,8 +1061,9 @@ void MusicScreen::audio_task(void *arg) {
             return true;
         };
         if (still_running()) {
-            char path[96];
-            std::snprintf(path, sizeof(path), "/music/audio?offset=%.2f", offset);
+            char path[160];
+            std::snprintf(path, sizeof(path), "/music/audio?offset=%.2f&member=%s",
+                          offset, member.c_str());
             station::http_stream_binary(
                 path,
                 [&](uint8_t *data, std::size_t len) -> bool {
@@ -1110,7 +1129,7 @@ bool MusicScreen::can_control() const {
 void MusicScreen::send_control(const char *control, int index, bool silent) {
     auto self = std::static_pointer_cast<MusicScreen>(shared_from_this());
     auto *context = new ControlTaskContext{
-        self, control ? control : "", mode_name(), theme_, index, silent,
+        self, control ? control : "", mode_name(), theme_, member_, index, silent,
     };
 #ifdef ESP_PLATFORM
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
@@ -1132,11 +1151,12 @@ void MusicScreen::control_task(void *arg) {
         const std::string control = context->control;
         const std::string mode = context->mode;
         const std::string theme = context->theme;
+        const std::string member = context->member;
         const int index = context->index;
         const bool silent = context->silent;
         delete context;
         std::string body = "{\"control\":\"" + control + "\",\"mode\":\"" + mode +
-                           "\",\"theme\":\"" + theme + "\"";
+                           "\",\"theme\":\"" + theme + "\",\"member\":\"" + member + "\"";
         if (index >= 0) body += ",\"index\":" + std::to_string(index);
         body += "}";
         std::string response;

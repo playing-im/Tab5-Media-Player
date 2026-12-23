@@ -799,25 +799,25 @@ The host recorder is thinking's `tab5/feed/screen_record.py` (pulls
 
 ## Shelf persona menu, Benben clock and Hygge quote
 
-The shelf toolbar keeps only the three media tabs on the left and one 56×56
-square avatar button on the right (same height/top and bottom alignment as the
-tabs). Tapping the avatar opens the persona popover over the avatar itself; its
-header is the persona's avatar image beside their name with a divider below,
-then Quote + Music + Planner (Hygge) or Roon + Roon Zone + Clock + Planner
-(Benben), Theme (sun/moon icon only), Settings (reuses the embedded
-`HomeScreen`) and Exit (avatar chooser, no divider above). Benben's **Roon
-Zone** row opens a second popover listing the live station zones
-(`GET /music/zones`) with the current zone checked; choosing one posts its
-`zone_id` to `POST /music/zone`, which persists on the station only and
-updates the selection notice. A missing or duplicate zone is shown as an
-error inside the picker and never selects a fallback. Tab5's voice commands
-and labels are English; Stack-chan's are Chinese, and the two platforms are
-distinguished by that language split. Source ownership is exclusive: voice
-`roon`/`hifi` is rejected for Hygge and voice `music`/`listening` is rejected
-for Benben before navigation, so a rejected command cannot close the current
-screen or start the other persona's timetable. The spoken English phrase is
-`ROON`; `hifi` is only an internal compatibility action input, and the
-canonical action and station mode are `roon`.
+The shelf toolbar keeps three top-left entries in the order **Music - Video -
+Reading** and one 56×56 square avatar button on the right (same height/top and
+bottom alignment as the icons). Music and Video are hierarchical popovers:
+Music opens Listening.im or Roon (both personas on Tab5), and Video opens
+YouTube or Local (merging the old separate tabs; the menu shows each count and
+the top-level Video badge shows the combined count). Reading opens the story
+shelf directly. Tapping the avatar opens the persona popover over the avatar
+itself; its header is the persona's avatar image beside their name with a
+divider below, then Quote/Clock + Portal (Hygge/Benben), Zone, Theme (sun/moon
+icon only), Settings (reuses the embedded `HomeScreen`) and Exit (avatar
+chooser, no divider above). **Zone** opens a second popover listing the live
+station zones (`GET /music/zones`) with the current zone checked; choosing one
+posts its `zone_id` to `POST /music/zone`, which persists on the station only
+and updates the selection notice. That row is available for both personas; a
+missing or duplicate zone is shown as an error inside the picker and never
+selects a fallback. Tab5's voice commands and labels are English; Stack-chan's
+are Chinese, and the two platforms are distinguished by that language split.
+The spoken English phrase is `ROON`; `hifi` is only an internal compatibility
+action input, and the canonical action and station mode are `roon`.
 
 ### Hygge music mode and Benben Roon mode
 
@@ -888,17 +888,23 @@ restored on exit. A `schedule` state is the portal timetable resting poster;
 its play button starts that hour's window on the local listening player.
 
 `MusicScreen::Mode::Roon` keeps the original Music layout and palette
-unchanged (no blue selection border and no extra source header), but
-constructs every state request and control with `mode=roon` and accepts only
-`source=roon` (plus `source=none` for pairing/zone errors). A listening or
-schedule response is rejected rather than borrowed. Its playback metadata is
-`target=external`, `engine=roon`: the screen is a cover/queue/remote for the
-selected external zone. It never opens `/music/audio`, never applies the zone
-volume to the Tab5 DAC and has no local AirPlay integration. Roon state and
-controls therefore cannot fall back to listening.im, and exiting leaves the
-external zone playing. The selected zone's label appears transiently
-(about three seconds) on entry in the existing centred message slot; it is
-not a persistent source header and the original layout/palette is unchanged.
+unchanged (no heavy/extra source header), but constructs every state request
+and control with `mode=roon` and accepts only `source=roon` (plus
+`source=none` for pairing/zone errors). Both personas can open either Music
+mode on Tab5; the accent (progress fill, message, dark selection) follows the
+active avatar — amber for Hygge, sky blue for Benben. Every state/control/audio
+request carries `member=benben|hygge`; the station keeps separate listening
+timetables and players per avatar so Listening.im shows the corresponding
+avatar's list. A listening or schedule response is rejected rather than
+borrowed in Roon mode. Its playback metadata is `target=external`,
+`engine=roon`: the screen is a cover/queue/remote for the selected external
+zone. It never opens `/music/audio`, never applies the zone volume to the Tab5
+DAC and has no local AirPlay integration. Roon state and controls therefore
+cannot fall back to listening.im, and exiting leaves the external zone
+playing. The selected zone's label appears transiently (about three seconds)
+on entry in the existing centred message slot; it is not a persistent source
+header and the original layout/palette is unchanged (aside from avatar
+accent).
 The chosen member and theme persist in NVS (`settings_shelf_benben`,
 `settings_shelf_dark`); member identity also drives the shelf accent (Benben
 sky blue, Hygge amber).

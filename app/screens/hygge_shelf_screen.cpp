@@ -329,9 +329,9 @@ void HyggeShelfScreen::build() {
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(tabs_, 10, 0);
 
-    auto make_tab = [&](int index, const char *icon) {
+    auto make_top_button = [&](int index, const char *icon, bool show_count) {
         lv_obj_t *button = card_button(tabs_, p.card, 16);
-        lv_obj_set_size(button, 106, 56);
+        lv_obj_set_size(button, show_count ? 106 : 72, 56);
         lv_obj_set_flex_flow(button, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(button, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
@@ -342,17 +342,20 @@ void HyggeShelfScreen::build() {
         lv_obj_t *count_label = lv_label_create(button);
         lv_label_set_text(count_label, "0");
         lv_obj_set_style_text_font(count_label, body_font(), 0);
+        lv_obj_set_hidden(count_label, !show_count);
         lv_obj_add_event_fn(button, LV_EVENT_CLICKED, [this, index](lv_event_t *) {
-            select_tab(index);
+            if (index == 0) open_music_menu();
+            else if (index == 1) open_video_menu();
+            else select_tab(2);
         });
         tab_buttons_[index] = button;
         tab_icons_[index] = icon_label;
         tab_counts_[index] = count_label;
     };
-    // Tabs: Videos, Local, Stories.
-    make_tab(0, TABLER_MOVIE);
-    make_tab(1, TABLER_INFUSE);
-    make_tab(2, TABLER_BOOK);
+    // Entries: Music (Listening.im / Roon), Video (YouTube / Local), Reading.
+    make_top_button(0, TABLER_MUSIC, false);
+    make_top_button(1, TABLER_MOVIE, true);
+    make_top_button(2, TABLER_BOOK, true);
 
     playlist_header_ = card_button(toolbar_, p.card, 28);
     lv_obj_set_size(playlist_header_, LV_SIZE_CONTENT, 56);
@@ -1131,12 +1134,12 @@ void HyggeShelfScreen::rebuild_toolbar() {
         }
     }
     const int counts[3] = {
-        static_cast<int>(videos_.size()),
-        static_cast<int>(local_.size()),
+        -1,
+        static_cast<int>(videos_.size() + local_.size()),
         static_cast<int>(stories_.size()),
     };
     for (int i = 0; i < 3; i++) {
-        const bool active = i == tab_;
+        const bool active = (i == 1 && tab_ < 2) || (i == 2 && tab_ == 2);
         if (tab_buttons_[i]) {
             lv_obj_set_style_bg_color(tab_buttons_[i],
                                       lv_color_hex(active ? p.accent : p.card), 0);
@@ -1146,9 +1149,14 @@ void HyggeShelfScreen::rebuild_toolbar() {
                                         lv_color_hex(active ? p.accent_text : p.accent), 0);
         }
         if (tab_counts_[i]) {
-            lv_label_set_text(tab_counts_[i], std::to_string(counts[i]).c_str());
-            lv_obj_set_style_text_color(tab_counts_[i],
-                                        lv_color_hex(active ? p.accent_text : p.muted), 0);
+            if (counts[i] < 0) {
+                lv_obj_set_hidden(tab_counts_[i], true);
+            } else {
+                lv_obj_set_hidden(tab_counts_[i], false);
+                lv_label_set_text(tab_counts_[i], std::to_string(counts[i]).c_str());
+                lv_obj_set_style_text_color(tab_counts_[i],
+                                            lv_color_hex(active ? p.accent_text : p.muted), 0);
+            }
         }
     }
     const bool health_error = !health_error_.empty();
@@ -1488,16 +1496,6 @@ void HyggeShelfScreen::open_persona_menu() {
 
     lv_obj_t *row = nullptr;
     if (member_ == "benben") {
-        row = lv_popover_row_create(pop, TABLER_MUSIC, &icon_36, "Roon",
-                                    [weak](lv_event_t *) {
-            if (auto self = weak.lock()) self->open_roon();
-        });
-        style_row(row);
-        row = lv_popover_row_create(pop, TABLER_CAST, &icon_36, "Roon Zone",
-                                    [weak](lv_event_t *) {
-            if (auto self = weak.lock()) self->open_roon_zone_picker();
-        });
-        style_row(row);
         row = lv_popover_row_create(pop, TABLER_CLOCK, &icon_36, "Clock",
                                     [weak](lv_event_t *) {
             if (auto self = weak.lock()) self->open_clock();
@@ -1515,11 +1513,6 @@ void HyggeShelfScreen::open_persona_menu() {
             if (auto self = weak.lock()) self->open_quote();
         });
         style_row(row);
-        row = lv_popover_row_create(pop, TABLER_MUSIC, &icon_36, "Music",
-                                    [weak](lv_event_t *) {
-            if (auto self = weak.lock()) self->open_music();
-        });
-        style_row(row);
         // Hygge's own Portal (the same screen; the feeds read Hygge's portal
         // and the palette is Hygge's amber one).
         row = lv_popover_row_create(pop, TABLER_LAYOUT_GRID, &icon_36, "Portal",
@@ -1527,6 +1520,12 @@ void HyggeShelfScreen::open_persona_menu() {
             if (auto self = weak.lock()) self->open_planner();
         });
     }
+    style_row(row);
+    // Both personas can pick the external Roon zone for Tab5.
+    row = lv_popover_row_create(pop, TABLER_CAST, &icon_36, "Zone",
+                                [weak](lv_event_t *) {
+        if (auto self = weak.lock()) self->open_roon_zone_picker();
+    });
     style_row(row);
 
     row = lv_popover_row_create(pop, dark_ ? TABLER_SUN : TABLER_MOON, &icon_36,
@@ -1564,8 +1563,70 @@ void HyggeShelfScreen::open_persona_menu() {
     lv_obj_set_pos(pop, x, y);
 }
 
+void HyggeShelfScreen::open_music_menu() {
+    if (!tab_buttons_[0]) return;
+    const Palette &p = palette();
+    std::weak_ptr<HyggeShelfScreen> weak =
+        std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
+    lv_obj_t *pop = lv_popover_open(tab_buttons_[0]);
+    lv_obj_set_style_bg_color(pop, lv_color_hex(p.card), 0);
+    lv_obj_set_style_bg_opa(pop, LV_OPA_COVER, 0);
+    lv_popover_heading_create(pop, "Music");
+    auto style_row = [&p](lv_obj_t *row) {
+        for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
+            lv_obj_set_style_text_color(lv_obj_get_child(row, i),
+                                        lv_color_hex(p.text), 0);
+        }
+    };
+    lv_obj_t *row = lv_popover_row_create(
+        pop, TABLER_MUSIC, &icon_36, "Listening.im",
+        [weak](lv_event_t *) {
+            if (auto self = weak.lock()) self->open_music();
+        });
+    style_row(row);
+    row = lv_popover_row_create(
+        pop, TABLER_CAST, &icon_36, "Roon",
+        [weak](lv_event_t *) {
+            if (auto self = weak.lock()) self->open_roon();
+        });
+    style_row(row);
+}
+
+void HyggeShelfScreen::open_video_menu() {
+    if (!tab_buttons_[1]) return;
+    const Palette &p = palette();
+    std::weak_ptr<HyggeShelfScreen> weak =
+        std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
+    lv_obj_t *pop = lv_popover_open(tab_buttons_[1]);
+    lv_obj_set_style_bg_color(pop, lv_color_hex(p.card), 0);
+    lv_obj_set_style_bg_opa(pop, LV_OPA_COVER, 0);
+    lv_popover_heading_create(pop, "Video");
+    auto style_row = [&p](lv_obj_t *row) {
+        for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
+            lv_obj_set_style_text_color(lv_obj_get_child(row, i),
+                                        lv_color_hex(i < 2 ? p.text : p.accent), 0);
+        }
+    };
+    const std::string youtube =
+        "YouTube · " + std::to_string(videos_.size());
+    lv_obj_t *row = lv_popover_row_create(
+        pop, TABLER_MOVIE, &icon_36, youtube.c_str(),
+        [weak](lv_event_t *) {
+            if (auto self = weak.lock()) self->select_tab(0);
+        });
+    style_row(row);
+    lv_popover_row_set_checked(row, tab_ == 0);
+    const std::string local = "Local · " + std::to_string(local_.size());
+    row = lv_popover_row_create(
+        pop, TABLER_INFUSE, &icon_36, local.c_str(),
+        [weak](lv_event_t *) {
+            if (auto self = weak.lock()) self->select_tab(1);
+        });
+    style_row(row);
+    lv_popover_row_set_checked(row, tab_ == 1);
+}
+
 void HyggeShelfScreen::open_roon_zone_picker() {
-    if (member_ != "benben") return;
     if (zone_pop_) {
         lv_obj_t *old = zone_pop_;
         zone_pop_ = nullptr;
@@ -1589,7 +1650,7 @@ void HyggeShelfScreen::open_roon_zone_picker() {
         }
         delete context;
     }, LV_EVENT_DELETE, pop_context);
-    lv_popover_heading_create(pop, "Roon Zone");
+    lv_popover_heading_create(pop, "Zone");
     lv_obj_t *loading = lv_popover_heading_create(pop, "Loading zones...");
     lv_obj_set_style_text_color(loading, lv_color_hex(p.muted), 0);
     schedule_roon_zones(generation);
@@ -1643,7 +1704,7 @@ void HyggeShelfScreen::finish_roon_zones(bool ok, const std::string &body,
     if (generation != zone_fetch_generation_ || !zone_pop_) return;
     const Palette &p = palette();
     lv_obj_clean(zone_pop_);
-    lv_popover_heading_create(zone_pop_, "Roon Zone");
+    lv_popover_heading_create(zone_pop_, "Zone");
     auto add_note = [&](const std::string &text) {
         lv_obj_t *note = lv_popover_heading_create(zone_pop_, text.c_str());
         lv_obj_set_style_text_color(note, lv_color_hex(p.muted), 0);
@@ -1740,7 +1801,7 @@ void HyggeShelfScreen::finish_roon_zone_select(bool ok, const std::string &body)
     const std::string name = json_string(body, "selected_zone_name");
     const std::string error = json_string(body, "error");
     if (accepted && !name.empty()) {
-        status_ = "Roon zone · " + name;
+        status_ = "Zone · " + name;
     } else {
         status_ = error.empty() ? "Could not switch Roon zone" : error;
     }
@@ -1769,20 +1830,10 @@ void HyggeShelfScreen::open_portal_tab(PortalTab tab) {
 }
 
 void HyggeShelfScreen::open_music() {
-    if (member_ != "hygge") {
-        status_ = "Listening.im is available on Hygge";
-        rebuild_list();
-        return;
-    }
     screen_manager.push(std::make_shared<MusicScreen>(MusicScreen::Mode::Listening));
 }
 
 void HyggeShelfScreen::open_roon() {
-    if (member_ != "benben") {
-        status_ = "Roon is available on Benben";
-        rebuild_list();
-        return;
-    }
     screen_manager.push(std::make_shared<MusicScreen>(MusicScreen::Mode::Roon));
 }
 

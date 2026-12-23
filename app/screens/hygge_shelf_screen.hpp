@@ -129,6 +129,8 @@ private:
     void change_page(int delta);
     void open_settings();
     void open_persona_menu();
+    void open_music_menu();
+    void open_video_menu();
     void open_roon_zone_picker();
     void schedule_roon_zones(uint32_t generation);
     static void roon_zones_task(void *arg);

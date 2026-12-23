@@ -77,6 +77,7 @@ private:
         uint32_t serial = 0;
         std::string mode;
         std::string theme;
+        std::string member;
     };
 
     struct CoverTaskContext {
@@ -90,6 +91,7 @@ private:
         std::weak_ptr<MusicScreen> weak;
         uint32_t generation = 0;
         std::string track_id;
+        std::string member;
         double offset = 0.0;
         int volume = 60;
     };
@@ -99,6 +101,7 @@ private:
         std::string control;
         std::string mode;
         std::string theme;
+        std::string member;
         int index = -1;
         bool silent = false;
     };
@@ -162,6 +165,7 @@ private:
     bool station_ok_ = false;
     bool have_state_ = false;
     std::string theme_ = "dark";
+    std::string member_ = "hygge";
     int saved_volume_ = 0;
 
     std::atomic<uint32_t> generation_{ 0 };

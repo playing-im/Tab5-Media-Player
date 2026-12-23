@@ -35,7 +35,7 @@ class MockStation:
         self._lock = threading.RLock()
         self.scenario = "roon"
         self.roon_playing = True
-        self.state_modes: list[str] = []
+        self.state_requests: list[tuple[str, str]] = []
         self.controls: list[dict[str, object]] = []
         self.zone_posts: list[dict[str, object]] = []
         self.zone_requests = 0
@@ -87,8 +87,21 @@ class MockStation:
                                     "author": "Mock",
                                 }
                             ],
-                            "local": [],
-                            "stories": [],
+                            "local": [
+                                {
+                                    "id": "local-demo",
+                                    "title": "Local Demo",
+                                    "kind": "movie",
+                                    "author": "Infuse",
+                                }
+                            ],
+                            "stories": [
+                                {
+                                    "id": "story-demo",
+                                    "title": "Story Demo",
+                                    "page_count": 4,
+                                }
+                            ],
                         }
                     )
                     return
@@ -105,9 +118,10 @@ class MockStation:
                     return
                 if parsed.path == "/music/state":
                     mode = query.get("mode", ["listening"])[0]
+                    member = query.get("member", ["hygge"])[0]
                     with station._lock:
-                        station.state_modes.append(mode)
-                        payload = station.state(mode)
+                        station.state_requests.append((mode, member))
+                        payload = station.state(mode, member)
                     self.reply_json(payload)
                     return
                 if parsed.path == "/music/cover":
@@ -195,9 +209,14 @@ class MockStation:
             if scenario == "roon":
                 self.roon_playing = True
 
-    def count_state(self, mode: str) -> int:
+    def count_state(self, mode: str, member: str | None = None) -> int:
         with self._lock:
-            return self.state_modes.count(mode)
+            return sum(
+                1
+                for requested_mode, requested_member in self.state_requests
+                if requested_mode == mode
+                and (member is None or requested_member == member)
+            )
 
     def selected_zone_name(self) -> str:
         with self._lock:
@@ -231,29 +250,32 @@ class MockStation:
             "message": None,
         }
 
-    def listening_state(self) -> dict[str, object]:
+    def listening_state(self, member: str = "hygge") -> dict[str, object]:
+        member = member if member in ("hygge", "benben") else "hygge"
+        title = "Benben Track" if member == "benben" else "Hygge Track"
+        artist = "Benben Listening.im" if member == "benben" else "Listening.im"
         state = self.base_state("listening")
         state.update(
             {
                 "source": "listening",
                 "state": "paused",
-                "track_id": "listening-1",
+                "track_id": f"listening-{member}",
                 "playback": {"target": "tab5", "engine": "local-pcm", "audio_ready": True},
-                "title": "Hygge Track",
-                "artist": "Listening.im",
+                "title": title,
+                "artist": artist,
                 "duration": 180.0,
-                "source_label": "Listening.im · Tab5",
+                "source_label": f"Listening.im · {member.title()}",
                 "cover_key": "listening-cover",
                 "cover_paused_key": "listening-cover",
-                "queue": [{"title": "Hygge Track", "artist": "Listening.im", "duration": 180.0}],
+                "queue": [{"title": title, "artist": artist, "duration": 180.0}],
                 "index": 0,
             }
         )
         return state
 
-    def state(self, mode: str) -> dict[str, object]:
+    def state(self, mode: str, member: str = "hygge") -> dict[str, object]:
         if mode != "roon" or self.scenario == "listening":
-            return self.listening_state()
+            return self.listening_state(member)
         state = self.base_state("roon")
         if self.scenario == "unpaired":
             state.update({"source_label": "Roon", "message": "Roon is not paired"})
@@ -264,7 +286,7 @@ class MockStation:
             )
             return state
         if self.scenario == "wrong_source":
-            return self.listening_state()
+            return self.listening_state(member)
         if self.scenario == "between":
             state.update(
                 {
@@ -305,17 +327,18 @@ class MockStation:
 
     def control(self, body: dict[str, object]) -> dict[str, object]:
         mode = str(body.get("mode", "listening"))
+        member = str(body.get("member", "hygge"))
         if mode != "roon":
-            return {"ok": True, "state": self.listening_state()}
+            return {"ok": True, "state": self.listening_state(member)}
         if self.scenario == "unpaired":
             return {"ok": False, "error": "Roon is not paired"}
         if self.scenario == "no_zone":
             return {"ok": False, "error": f"Roon zone unavailable: {ZONE}"}
         if self.scenario == "wrong_source":
-            return {"ok": True, "state": self.listening_state()}
+            return {"ok": True, "state": self.listening_state(member)}
         if body.get("control") == "playpause" and self.scenario == "roon":
             self.roon_playing = not self.roon_playing
-        return {"ok": True, "state": self.state("roon")}
+        return {"ok": True, "state": self.state("roon", member)}
 
 
 def build_simulator() -> Path:
@@ -379,70 +402,98 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             assert (width, height) == (720, 1280), (width, height)
             time.sleep(2.0)
 
-            # Benben MUSIC is rejected before navigation and never polls the
-            # Hygge timetable-backed listening source. Transport without an
-            # active Roon surface is ignored for the same reason.
-            action("playpause")
-            assert not station.controls
-            listening_before = station.count_state("listening")
-            action("music")
-            capture("benben_music_rejected")
-            assert station.count_state("listening") == listening_before
+            # Left-top hierarchy: Music - Video - Reading. Video merges
+            # YouTube and Local under one menu; Reading opens the story shelf.
+            capture("shelf_tabs")
+            tap_logical(54, 46)
+            time.sleep(0.6)
+            capture("music_menu")
+            tap_logical(600, 360)
+            time.sleep(0.3)
+            tap_logical(153, 46)
+            time.sleep(0.6)
+            capture("video_menu")
+            tap_logical(216, 227)
+            time.sleep(1.5)
+            capture("local_tab")
+            tap_logical(153, 46)
+            time.sleep(0.5)
+            tap_logical(216, 155)
+            time.sleep(1.5)
+            capture("youtube_tab")
+            tap_logical(269, 46)
+            time.sleep(1.5)
+            capture("reading_tab")
+            tap_logical(153, 46)
+            time.sleep(0.5)
+            tap_logical(216, 155)
+            time.sleep(1.0)
 
-            # The actual top-right menu opens Roon; success carries the pinned
-            # zone and external-zone metadata, with no local audio request.
-            tap_logical(1234, 46)
-            time.sleep(0.4)
-            capture("benben_menu")
-            tap_logical(1060, 150)
+            # Benben can use Listening.im from the Music menu; the station
+            # receives member=benben so it returns Benben's own timetable.
+            tap_logical(54, 46)
+            time.sleep(0.5)
+            tap_logical(216, 155)
             time.sleep(2.2)
-            assert station.count_state("roon") > 0, "Roon menu row did not open MusicScreen"
-            capture("roon_playing")
-            action("playpause")
-            capture("roon_paused")
-            assert station.controls[-1]["mode"] == "roon"
+            assert station.count_state("listening", "benben") > 0
+            capture("benben_listening")
             close()
 
-            # Runtime zone picker: Benben's persona menu opens the live zone
-            # list, selecting a zone posts only its zone_id, and the Roon
-            # screen shows the selected zone transiently on entry.
+            # Benben's avatar menu has Zone (not Roon Zone), and the picker
+            # still posts only the selected zone_id; restore BearBlack.
             tap_logical(1234, 46)
-            time.sleep(0.4)
-            tap_logical(1060, 222)
+            time.sleep(0.5)
+            capture("benben_avatar_menu")
+            tap_logical(1060, 294)
             time.sleep(1.0)
             harness.settle(600)
-            capture("roon_zone_picker")
+            capture("benben_zone_picker")
+            assert station.zone_requests > 0, "zone picker did not fetch /music/zones"
             tap_logical(1066, 243)
             time.sleep(1.2)
-            harness.settle(800)
-            capture("roon_zone_selected")
-            assert station.zone_posts, "zone picker did not POST /music/zone"
             assert station.zone_posts[-1]["zone_id"] == "zone-symphony", station.zone_posts[-1]
             tap_logical(1234, 46)
-            time.sleep(0.4)
-            tap_logical(1060, 150)
-            time.sleep(1.8)
-            capture("roon_symphony_entry")
-            assert station.state("roon")["source_label"] == "Roon · Symphony Desktop"
+            time.sleep(0.5)
+            tap_logical(1060, 294)
+            time.sleep(1.0)
+            tap_logical(1066, 171)
+            time.sleep(1.2)
+            assert station.zone_posts[-1]["zone_id"] == "zone-bearblack", station.zone_posts[-1]
+
+            # Benben Roon keeps its original layout with the avatar accent
+            # (sky blue) and the selected zone transiently on entry.
+            tap_logical(54, 46)
+            time.sleep(0.5)
+            tap_logical(216, 227)
+            time.sleep(2.2)
+            assert station.count_state("roon", "benben") > 0
+            capture("benben_roon")
+            action("playpause")
+            capture("benben_roon_paused")
+            assert station.controls[-1]["mode"] == "roon"
+            assert station.controls[-1]["member"] == "benben"
             close()
 
             # hifi is only an action-level compatibility input; it still
-            # produces roon requests. MUSIC is rejected without closing Roon.
-            roon_before = station.count_state("roon")
+            # produces roon requests. Both Music and Roon voice actions work
+            # for Benben now.
+            roon_before = station.count_state("roon", "benben")
             action("hifi", 2.0)
-            assert station.count_state("roon") > roon_before
+            assert station.count_state("roon", "benben") > roon_before
             close()
             action("roon", 2.0)
-            listening_before = station.count_state("listening")
-            action("music")
-            capture("roon_survives_music")
-            assert station.count_state("listening") == listening_before
             action("next")
             assert station.controls[-1] == {
                 "control": "next",
                 "mode": "roon",
                 "theme": "light",
+                "member": "benben",
             }
+            close()
+            listening_before = station.count_state("listening", "benben")
+            action("music", 2.0)
+            assert station.count_state("listening", "benben") > listening_before
+            capture("benben_music_voice")
             close()
 
             for scenario, label in (
@@ -460,35 +511,58 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
                     assert station.controls[-1]["mode"] == "roon"
                 close()
 
-            # Switch to Hygge through the real chooser. Her Music remains
-            # listening-only and her ROON command cannot open a Roon screen.
+            # Switch to Hygge through the real chooser. Tab5 now supports both
+            # Listening.im and Roon for Hygge too, with member=hygge.
             action("avatar", 0.6)
             tap_logical(850, 380)
             time.sleep(3.0)
             station.set_scenario("listening")
-            listening_before = station.count_state("listening")
-            action("music", 2.0)
-            assert station.count_state("listening") > listening_before
+            tap_logical(54, 46)
+            time.sleep(0.5)
+            tap_logical(216, 155)
+            time.sleep(2.2)
+            assert station.count_state("listening", "hygge") > 0
             capture("hygge_listening")
             action("playpause")
             assert station.controls[-1]["mode"] == "listening"
+            assert station.controls[-1]["member"] == "hygge"
             close()
-            roon_before = station.count_state("roon")
-            action("roon")
-            capture("hygge_roon_rejected")
-            assert station.count_state("roon") == roon_before
+            station.set_scenario("roon")
+            tap_logical(54, 46)
+            time.sleep(0.5)
+            tap_logical(216, 227)
+            time.sleep(2.2)
+            assert station.count_state("roon", "hygge") > 0
+            capture("hygge_roon")
+            close()
+
+            # Hygge's avatar menu also exposes Zone; the picker is shared.
+            zone_requests_before = station.zone_requests
+            tap_logical(1234, 46)
+            time.sleep(0.5)
+            capture("hygge_avatar_menu")
+            tap_logical(1060, 294)
+            time.sleep(1.0)
+            capture("hygge_zone_picker")
+            assert station.zone_requests > zone_requests_before
+            tap_logical(600, 360)
+            time.sleep(0.3)
 
             assert station.audio_requests == 0, "Roon opened local Tab5 audio"
             assert station.zone_requests > 0, "zone picker never fetched /music/zones"
-            assert station.selected_zone_id == "zone-symphony"
-            assert set(station.state_modes) == {"roon", "listening"}
+            assert station.selected_zone_id == "zone-bearblack"
+            assert station.count_state("listening", "benben") > 0
+            assert station.count_state("roon", "benben") > 0
+            assert station.count_state("listening", "hygge") > 0
+            assert station.count_state("roon", "hygge") > 0
             assert station.controls, "no voice transport reached the mock"
             for control in station.controls:
                 assert control["mode"] in ("roon", "listening"), control
+                assert control["member"] in ("benben", "hygge"), control
                 assert control["mode"] != "hifi", control
             print(
-                "PASS: menu + roon voice (+ hifi action compat) + transport + "
-                "source/zone errors; "
+                "PASS: Music-Video-Reading hierarchy + both personas' listening/Roon + "
+                "Zone menu + hifi compat + source/zone errors; "
                 f"{capture_number} captures, {len(station.controls)} controls, no local audio",
                 flush=True,
             )
