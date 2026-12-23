@@ -125,6 +125,7 @@ private:
     void update_progress();
     void set_status(const char *text);
     void fallback_to_default();
+    bool check_idle_timeout();
     void update_loader();
     const char *mode_name() const { return mode_ == Mode::Roon ? "roon" : "listening"; }
     bool roon_mode() const { return mode_ == Mode::Roon; }
@@ -191,6 +192,8 @@ private:
     std::string audio_track_id_;
 
     int64_t state_at_us_ = 0;
+    int64_t idle_activity_us_ = 0;
+    std::string idle_track_;
     lv_point_t press_ = {};
     bool swiped_ = false;
 };

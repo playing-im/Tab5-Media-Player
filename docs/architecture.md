@@ -822,8 +822,8 @@ action input, and the canonical action and station mode are `roon`.
 
 ### Hygge music mode and Benben Roon mode
 
-The Hygge persona's **Music** row pushes `MusicScreen` (no idle takeover in
-v1). The screen is a two-pane 1280×720 surface. While entering Music mode (until the first state and its cover have landed)
+The Hygge persona's **Music** row pushes `MusicScreen`. The screen is a
+two-pane 1280×720 surface. While entering Music mode (until the first state and its cover have landed)
 the whole screen shows `ListeningLoader` centred full-screen: listening.im's
 five-bar waving mark (geometry, keyframes and CSS ease-in-out ported from
 `shared/firmware/src/listening_mark.cpp`), laid out like WatchingLoader (mark,
@@ -867,9 +867,14 @@ times; the resting schedule poster also shows an empty bar with `0:00` and the
 first timetable track's duration; playlist/gesture track switching is ignored
 until a state fetch succeeds again. Three failed polls in a row (or a repeated
 wrong-source response in listening mode) leave listening and open Hygge's
-quote. Roon keeps its error surface instead of falling back to another screen
-or source. A downward swipe always returns to the shelf, even when the station
-or source is unavailable. A 250 ms timer advances the progress bar
+quote. Roon keeps its error surface instead of immediately falling back to
+another source. Both music modes also have the same quiet clock as Stack-chan:
+seven minutes without playback or a track change returns to the persona's
+standby screen (Benben's Clock, Hygge's Quote). Playing, including a loading
+state, resets that clock; a changed title/artist resets it even while paused.
+A stopped/disappeared track and a resting timetable poster do not. A downward
+swipe always returns to the shelf, even when the station or source is
+unavailable. A 250 ms timer advances the progress bar
 locally from `position`/`duration` between the 1 s state polls.
 
 State is polled by a worker task (never on the LVGL task); a control response
@@ -1053,7 +1058,11 @@ the UI action routing on the host simulator. `simulator/verify_roon.py` builds
 the simulator, points it at a loopback mock station and asserts menu/voice
 routing, source rejection, blank queues, pairing/zone errors and zero local
 Roon audio while saving captures (`nix develop -c python3
-simulator/verify_roon.py`). `esp_sr/check_commands.py` guards the phrase-id →
+simulator/verify_roon.py`). `simulator/verify_music_idle.py` shortens only the
+simulator's quiet-clock timeout and checks Roon pause timeout, playing
+keepalive, paused track-change reset and Listening.im pause timeout against
+the same mock (`nix develop -c python3 simulator/verify_music_idle.py`).
+`esp_sr/check_commands.py` guards the phrase-id →
 action table against `commands_en.txt`, including ID 5's ROON mapping and the
 retirement of the old spoken HIFI phrase.
 

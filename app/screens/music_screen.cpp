@@ -28,6 +28,24 @@ namespace {
 constexpr const char *kTAG = "music";
 constexpr int kCardGap = 10;
 constexpr int kCardHeight = 92;
+// Both music surfaces share Stack-chan's quiet-clock rule: playback or a
+// track change keeps the screen alive; seven quiet minutes return to the
+// persona's standby screen. The simulator can shorten only its own timeout
+// so the integration check does not have to wait seven real minutes.
+constexpr int64_t kMusicIdleTimeoutUs = 420LL * 1000000LL;
+
+int64_t music_idle_timeout_us() {
+#ifndef ESP_PLATFORM
+    const char *raw = std::getenv("SIMULATOR_MUSIC_IDLE_TIMEOUT_MS");
+    if (raw && *raw) {
+        char *end = nullptr;
+        const long long ms = std::strtoll(raw, &end, 10);
+        if (end != raw && end && *end == '\0' && ms > 0) return ms * 1000LL;
+    }
+#endif
+    return kMusicIdleTimeoutUs;
+}
+
 // 300 ms of 48 kHz stereo s16le PCM is buffered before the output opens so
 // the first I2S writes never underrun while ffmpeg/network catch up.
 constexpr std::size_t kAudioPrebufferBytes = 48000 * 4 * 3 / 10;
@@ -502,7 +520,7 @@ void MusicScreen::onEnter() {
     if (!state_timer_) {
         state_timer_ = lv_timer_create([](lv_timer_t *timer) {
             auto *self = static_cast<MusicScreen *>(lv_timer_get_user_data(timer));
-            self->schedule_state();
+            if (!self->check_idle_timeout()) self->schedule_state();
         }, 1000, this);
     } else {
         lv_timer_resume(state_timer_);
@@ -523,6 +541,8 @@ void MusicScreen::onEnter() {
     entering_ = true;
     entry_notice_.clear();
     entry_notice_pending_ = true;
+    idle_activity_us_ = esp_timer_get_time();
+    idle_track_.clear();
     schedule_state();
     update_loader();
 }
@@ -716,6 +736,26 @@ void MusicScreen::apply_state(const State &state) {
     state_ = state;
     have_state_ = true;
     state_at_us_ = esp_timer_get_time();
+
+    // A timetable poster is already a resting surface, not playback. For an
+    // actual music source, any non-resting state (including loading) is alive;
+    // a changed title/artist is activity even when the new track is paused.
+    // When a track disappears, keep its identity: stopping is not a change and
+    // must not restart the quiet clock.
+    const bool music_source = state.source == "listening" || state.source == "roon";
+    const bool resting = state.state == "paused" || state.state == "stopped" ||
+                         state.state == "standby";
+    const bool playing = music_source &&
+                         (state.should_play || (!state.state.empty() && !resting));
+    std::string track;
+    if (music_source && !state.title.empty()) {
+        track = state.title + "\x1f" + state.artist;
+    }
+    const bool track_changed = !track.empty() && !idle_track_.empty() &&
+                               track != idle_track_;
+    if (playing || track_changed) idle_activity_us_ = state_at_us_;
+    if (!track.empty()) idle_track_ = std::move(track);
+
     if (roon_mode() && entry_notice_pending_ && state.source == "roon" &&
         state.message.empty() && !state.source_label.empty()) {
         entry_notice_pending_ = false;
@@ -1247,11 +1287,11 @@ void MusicScreen::update_progress() {
     lv_label_set_text(time_duration_, duration);
 }
 
-/* Three failed polls in a row mean the station is really gone: leave the
-   music screen and go back to the persona's default mode (Hygge: the quote,
-   Benben: the clock). */
+/* Return to the persona's standby screen (Hygge: the quote, Benben: the
+   clock). Listening uses this after three failed polls; both music modes use
+   it after seven minutes without playback or a track change. */
 void MusicScreen::fallback_to_default() {
-    if (fallback_done_ || roon_mode()) return;
+    if (fallback_done_) return;
     fallback_done_ = true;
     auto self = std::static_pointer_cast<MusicScreen>(shared_from_this());
     screen_manager.pop();
@@ -1260,6 +1300,19 @@ void MusicScreen::fallback_to_default() {
     } else {
         screen_manager.push(std::make_shared<HyggeQuoteScreen>());
     }
+}
+
+bool MusicScreen::check_idle_timeout() {
+    if (fallback_done_ || idle_activity_us_ <= 0 ||
+        screen_manager.current_screen() != this) {
+        return false;
+    }
+    const int64_t quiet_us = esp_timer_get_time() - idle_activity_us_;
+    if (quiet_us < music_idle_timeout_us()) return false;
+    ESP_LOGI(kTAG, "%s quiet for %lld ms: returning to standby", mode_name(),
+             static_cast<long long>(quiet_us / 1000));
+    fallback_to_default();
+    return true;
 }
 
 void MusicScreen::update_loader() {
