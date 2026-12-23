@@ -29,6 +29,9 @@ struct ListeningLoader {
 
 ListeningLoader listening_loader_create(lv_obj_t *parent, uint32_t bg, uint32_t fg,
                                         uint32_t muted, uint32_t accent, bool opaque = true);
+// The listening.im wave's scaleY at `elapsed_ms` for bar `index`; the Roon
+// loader reuses the first four timings for its four waveform pills.
+float listening_loader_wave_scale_y(int index, uint32_t elapsed_ms);
 void listening_loader_set_active(ListeningLoader &loader, bool active);
 void listening_loader_apply_theme(ListeningLoader &loader, uint32_t bg, uint32_t fg,
                                   uint32_t muted);

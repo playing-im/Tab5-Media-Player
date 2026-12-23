@@ -155,6 +155,10 @@ void start_fill(ListeningLoader &loader) {
 
 }  // namespace
 
+float listening_loader_wave_scale_y(int index, uint32_t elapsed_ms) {
+    return scaleYAt(index, elapsed_ms);
+}
+
 ListeningLoader listening_loader_create(lv_obj_t *parent, uint32_t bg, uint32_t fg,
                                         uint32_t muted, uint32_t accent, bool opaque) {
     ListeningLoader loader;

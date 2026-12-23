@@ -12,6 +12,7 @@ JPEG captures are written to captures/roon/ by default.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -34,6 +35,7 @@ class MockStation:
     def __init__(self, *, quote_delay: float = 0.0) -> None:
         self._lock = threading.RLock()
         self.quote_delay = quote_delay
+        self.roon_delay = 0.0
         self.scenario = "roon"
         self.roon_playing = True
         self.state_requests: list[tuple[str, str]] = []
@@ -122,6 +124,8 @@ class MockStation:
                 if parsed.path == "/music/state":
                     mode = query.get("mode", ["listening"])[0]
                     member = query.get("member", ["hygge"])[0]
+                    if mode == "roon" and station.roon_delay > 0:
+                        time.sleep(station.roon_delay)
                     with station._lock:
                         station.state_requests.append((mode, member))
                         payload = station.state(mode, member)
@@ -487,12 +491,34 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             capture("benben_shelf_zone_restored")
 
             # Benben Roon keeps its original layout with the avatar accent
-            # (sky blue) and the selected zone transiently on entry.
+            # (sky blue) and the selected zone transiently on entry. Delay
+            # the first Roon state so the Roon loading animation is visible
+            # and changing across frames.
+            station.roon_delay = 2.0
+            roon_states_before = station.count_state("roon", "benben")
             tap_logical(54, 46)
             time.sleep(0.5)
             tap_logical(216, 227)
-            time.sleep(2.2)
-            assert station.count_state("roon", "benben") > 0
+            loading_paths = []
+            for label in (
+                "roon_loading_0",
+                "roon_loading_1",
+                "roon_loading_2",
+            ):
+                time.sleep(0.35)
+                capture(label)
+                loading_paths.append(out / f"roon_{capture_number - 1:02d}_{label}.jpg")
+            for _ in range(40):
+                if station.count_state("roon", "benben") > roon_states_before:
+                    break
+                time.sleep(0.1)
+            else:
+                raise AssertionError("Roon state request did not complete")
+            station.roon_delay = 0.0
+            hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in loading_paths]
+            assert len(set(hashes)) >= 2, f"Roon loading animation did not change: {hashes}"
+            time.sleep(1.6)
+            assert station.count_state("roon", "benben") > roon_states_before
             capture("benben_roon")
             action("playpause")
             capture("benben_roon_paused")

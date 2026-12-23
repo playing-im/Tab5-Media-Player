@@ -476,10 +476,19 @@ void MusicScreen::build() {
 
     // Full-screen loading state, laid out like the shelf's Watching loader:
     // mark, brand line, progress bar and caption centred on the panel.
-    loader_ = listening_loader_create(root_, p.bg, p.text, p.muted, p.accent, true);
-    lv_obj_set_size(loader_.root, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_floating(loader_.root, true);
-    lv_obj_align(loader_.root, LV_ALIGN_CENTER, 0, 0);
+    // Opening Roon shows the Roon mark animation ported from Stack-chan;
+    // listening.im keeps its five-bar listening marker.
+    lv_obj_t *loader_root = nullptr;
+    if (roon_mode()) {
+        roon_loader_ = roon_loader_create(root_, p.bg, p.text, p.muted, p.accent, true);
+        loader_root = roon_loader_.root;
+    } else {
+        loader_ = listening_loader_create(root_, p.bg, p.text, p.muted, p.accent, true);
+        loader_root = loader_.root;
+    }
+    lv_obj_set_size(loader_root, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_floating(loader_root, true);
+    lv_obj_align(loader_root, LV_ALIGN_CENTER, 0, 0);
     wake_avatar_.create(root_);
     wake_avatar_.refresh_theme(settings_shelf_dark(), settings_shelf_benben());
 }
@@ -539,7 +548,8 @@ void MusicScreen::onExit() {
     }
     entry_notice_.clear();
     stop_audio();
-    listening_loader_set_active(loader_, false);
+    if (roon_mode()) roon_loader_set_active(roon_loader_, false);
+    else listening_loader_set_active(loader_, false);
     audio_output_apply_volume(saved_volume_);
     wake_avatar_.destroy();
 }
@@ -1253,7 +1263,11 @@ void MusicScreen::fallback_to_default() {
 }
 
 void MusicScreen::update_loader() {
-    if (!loader_.root) return;
+    if (roon_mode()) {
+        if (!roon_loader_.root) return;
+    } else if (!loader_.root) {
+        return;
+    }
     bool loading = false;
     if (entering_ && !state_error_) {
         // The loader belongs to entering Music mode only: until the first
@@ -1265,7 +1279,8 @@ void MusicScreen::update_loader() {
             entering_ = false;
         }
     }
-    listening_loader_set_active(loader_, loading);
+    if (roon_mode()) roon_loader_set_active(roon_loader_, loading);
+    else listening_loader_set_active(loader_, loading);
 }
 
 void MusicScreen::set_status(const char *text) {

@@ -828,7 +828,11 @@ the whole screen shows `ListeningLoader` centred full-screen: listening.im's
 five-bar waving mark (geometry, keyframes and CSS ease-in-out ported from
 `shared/firmware/src/listening_mark.cpp`), laid out like WatchingLoader (mark,
 "I'm Listening", indeterminate bar in the middle, "Starting..." at the
-bottom). Track switches do not bring the loader back. The WatchingLoader
+bottom). Opening Roon shows `RoonLoader` in the same layout instead: Roon's
+left half-disc and four breathing waveform pills ported from Stack-chan's
+`idle_loading_service.cpp` / `roon_mark.cpp`, with the brand line "Roon" and
+the avatar accent on the indeterminate bar. Track switches do not bring the
+loader back. The WatchingLoader
 itself uses the same order (mark, brand, bar, "Starting..."). Opening sends a silent
 pause only for a lingering local listening player; Roon playback is left
 alone. Today's quote poster is prefetched by the shelf into a PSRAM cache per
