@@ -1,0 +1,16 @@
+# Real Tab5: quote opens, the V4 loading surface (when not prefetched) yields
+# to the poster, and exit returns to the shelf.
+wait 1000
+settle 10000
+voicecmd quote
+wait 50
+capture quote_live_00_entry.jpg
+wait 250
+capture quote_live_01_early.jpg
+wait 500
+capture quote_live_02_waiting.jpg
+settle 6000
+capture quote_live_03_poster.jpg
+voicecmd exit
+wait 1200
+capture quote_live_04_back.jpg

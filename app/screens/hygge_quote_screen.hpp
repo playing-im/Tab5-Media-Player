@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 #include "screen.hpp"
+#include "writing_loader.hpp"
 #include "voice/voice_wake_avatar.hpp"
 #include <atomic>
 #include <cstdint>
@@ -10,6 +11,7 @@
 
 class HyggeQuoteScreen : public Screen {
 public:
+    ~HyggeQuoteScreen() override;
     void build() override;
     void onEnter() override;
     void onExit() override;
@@ -73,6 +75,7 @@ private:
     lv_obj_t *voice_icon_ = nullptr;
     lv_timer_t *retry_timer_ = nullptr;
     int fetch_retries_ = 0;
+    WritingLoader loader_;
     VoiceWakeAvatar wake_avatar_;
     int offset_ = 0;
     lv_point_t press_ = {};

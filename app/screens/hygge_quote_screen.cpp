@@ -81,6 +81,10 @@ void free_quote(uint8_t *data) {
 
 HyggeQuoteScreen::QuoteImage::~QuoteImage() { free_quote(data); }
 
+HyggeQuoteScreen::~HyggeQuoteScreen() {
+    writing_loader_destroy(loader_);
+}
+
 void HyggeQuoteScreen::build() {
     const Palette &p = palette();
     lv_obj_set_style_bg_color(root_, lv_color_hex(p.bg), 0);
@@ -141,6 +145,7 @@ void HyggeQuoteScreen::build() {
     lv_obj_set_style_radius(message_, 12, 0);
     lv_obj_center(message_);
     lv_obj_set_clickable(message_, false);
+    lv_obj_set_hidden(message_, true);
 
     dash_ = lv_obj_create(root_);
     lv_obj_remove_style_all(dash_);
@@ -160,6 +165,13 @@ void HyggeQuoteScreen::build() {
     lv_obj_set_style_text_color(voice_icon_, lv_color_hex(0xFBBF24), 0);
     lv_obj_set_hidden(voice_icon_, true);
 
+    // writing.im V4 stands in while the real quote poster is on its way.
+    // The same caption is kept, but the static loading card is gone.
+    loader_ = writing_loader_create(root_, p.bg, p.muted, true);
+    writing_loader_set_caption(loader_, "Loading quote...");
+    lv_obj_set_floating(loader_.root, true);
+    lv_obj_align(loader_.root, LV_ALIGN_CENTER, 0, 0);
+
     wake_avatar_.create(root_);
     wake_avatar_.refresh_theme(settings_shelf_dark(), settings_shelf_benben());
 }
@@ -175,6 +187,7 @@ void HyggeQuoteScreen::onEnter() {
 void HyggeQuoteScreen::onExit() {
     generation_.fetch_add(1);
     loading_ = false;
+    writing_loader_set_active(loader_, false);
     if (retry_timer_) {
         lv_timer_delete(retry_timer_);
         retry_timer_ = nullptr;
@@ -340,6 +353,8 @@ void HyggeQuoteScreen::fetch(int offset) {
     }
     const uint32_t gen = generation_.fetch_add(1) + 1;
     loading_ = true;
+    lv_obj_set_hidden(message_, true);
+    writing_loader_set_active(loader_, true);
     const std::string theme = settings_shelf_dark() ? "dark" : "light";
     log_mem("fetch start", offset, theme.c_str());
     auto self = std::static_pointer_cast<HyggeQuoteScreen>(shared_from_this());
@@ -354,6 +369,7 @@ void HyggeQuoteScreen::fetch(int offset) {
     if (created != pdPASS) {
         delete context;
         loading_ = false;
+        writing_loader_set_active(loader_, false);
         log_mem("fetch task create failed", offset, theme.c_str());
         // Task creation can fail transiently when the internal heap is tight.
         // Show the prefetched copy of today's quote if we have one.
@@ -473,6 +489,7 @@ void HyggeQuoteScreen::fetch_task(void *arg) {
         lv_async_call([weak, image, layout, gen] {
             if (auto self = weak.lock(); self && self->generation_.load() == gen) {
                 self->loading_ = false;
+                writing_loader_set_active(self->loader_, false);
                 if (image) self->apply_image(image, layout);
                 else self->set_message("No quote for this day");
             }
@@ -489,6 +506,7 @@ void HyggeQuoteScreen::fetch_task(void *arg) {
 
 void HyggeQuoteScreen::apply_image(std::shared_ptr<QuoteImage> image, const SlotLayout &layout) {
     fetch_retries_ = 0;
+    writing_loader_set_active(loader_, false);
     dsc_ = {};
     dsc_.header.magic = LV_IMAGE_HEADER_MAGIC;
     dsc_.header.cf = LV_COLOR_FORMAT_RGB565;
@@ -507,6 +525,7 @@ void HyggeQuoteScreen::apply_image(std::shared_ptr<QuoteImage> image, const Slot
 }
 
 void HyggeQuoteScreen::set_message(const char *message) {
+    writing_loader_set_active(loader_, false);
     lv_label_set_text(message_, message);
     lv_obj_set_hidden(message_, false);
     lv_obj_move_foreground(message_);

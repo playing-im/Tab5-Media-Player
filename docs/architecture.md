@@ -946,7 +946,12 @@ voice plays and hide again when it ends; the bars never move. Swiping down
 leaves the clock for the videos behind it.
 
 Hygge's quote is a menu-opened full-screen 1280×720 RGB565 poster fetched from
-the host `/quote?offset=&theme=`. The host renders the walkingweekend quote in
+the host `/quote?offset=&theme=`. While the poster is in flight, writing.im's
+V4 Ink Fill replaces the old static loading card: five bands fill the nib on a
+4.4 s cycle, the hole pulses and three ripples fade. `WritingLoader` rasterises
+one reusable 120×120 RGB565A8 frame in PSRAM at 20 fps rather than adding a PNG
+sequence to the nearly-full resources partition; success, errors, day changes
+and exit stop its timer, and screen destruction frees the frame. The host renders the walkingweekend quote in
 Hygge's Handlee personality face (regular weight, no date) over a full-bleed
 photo with a dynamic, semi-transparent dark bottom panel shared by both
 themes; the author stays right-aligned on the last quote line when that line

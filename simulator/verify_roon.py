@@ -31,8 +31,9 @@ ZONE = "BearBlack / System Output"
 
 
 class MockStation:
-    def __init__(self) -> None:
+    def __init__(self, *, quote_delay: float = 0.0) -> None:
         self._lock = threading.RLock()
+        self.quote_delay = quote_delay
         self.scenario = "roon"
         self.roon_playing = True
         self.state_requests: list[tuple[str, str]] = []
@@ -111,6 +112,8 @@ class MockStation:
                     self.reply_bytes(bytes(width * height * 2))
                     return
                 if parsed.path == "/quote":
+                    if station.quote_delay > 0:
+                        time.sleep(station.quote_delay)
                     self.reply_bytes(bytes(1280 * 720 * 2))
                     return
                 if parsed.path == "/quote/layout":
