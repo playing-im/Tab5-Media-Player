@@ -618,7 +618,8 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             tap_logical(1234, 46)
             time.sleep(0.5)
             capture("hygge_avatar_menu")
-            tap_logical(1060, 384)
+            # Backlog is Benben-only, so Hygge's Zone keeps the old row.
+            tap_logical(1060, 294)
             time.sleep(1.0)
             capture("hygge_zone_picker")
             assert station.zone_requests > zone_requests_before
