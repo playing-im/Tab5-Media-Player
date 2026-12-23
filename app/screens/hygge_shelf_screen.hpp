@@ -101,11 +101,13 @@ private:
 
     struct RoonZonesTaskContext {
         std::weak_ptr<HyggeShelfScreen> weak;
+        std::string member;
         uint32_t generation = 0;
     };
 
     struct RoonZoneSelectTaskContext {
         std::weak_ptr<HyggeShelfScreen> weak;
+        std::string member;
         std::string zone_id;
         std::string theme;
     };

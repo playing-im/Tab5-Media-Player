@@ -42,6 +42,9 @@ class MockStation:
         self.controls: list[dict[str, object]] = []
         self.zone_posts: list[dict[str, object]] = []
         self.zone_requests = 0
+        # Each avatar has its own zone (the host keeps them apart): the
+        # picker sends the member it belongs to.
+        self.zone_request_members: list[str] = []
         self.audio_requests = 0
         self.zones = [
             {"zone_id": "zone-bearblack", "display_name": ZONE, "state": "playing"},
@@ -51,7 +54,12 @@ class MockStation:
                 "state": "paused",
             },
         ]
-        self.selected_zone_id = "zone-bearblack"
+        # Each avatar has its own zone — the picker names the member, and
+        # the host keeps the two apart.
+        self.selected_zone_ids: dict[str, str] = {
+            "hygge": "zone-bearblack",
+            "benben": "zone-bearblack",
+        }
         station = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -135,20 +143,22 @@ class MockStation:
                     self.reply_bytes(bytes(560 * 560 * 2))
                     return
                 if parsed.path == "/music/zones":
+                    member = query.get("member", ["hygge"])[0]
                     with station._lock:
                         station.zone_requests += 1
+                        station.zone_request_members.append(member)
+                        selected_id = station.selected_zone_id(member)
                         payload = {
                             "ok": True,
                             "zones": [
                                 {
                                     **zone,
-                                    "selected": zone["zone_id"]
-                                    == station.selected_zone_id,
+                                    "selected": zone["zone_id"] == selected_id,
                                 }
                                 for zone in station.zones
                             ],
-                            "selected_zone_id": station.selected_zone_id,
-                            "selected_zone_name": station.selected_zone_name(),
+                            "selected_zone_id": selected_id,
+                            "selected_zone_name": station.selected_zone_name(member),
                         }
                     self.reply_json(payload)
                     return
@@ -165,6 +175,7 @@ class MockStation:
                 raw = self.rfile.read(length)
                 body = json.loads(raw.decode("utf-8"))
                 if parsed.path == "/music/zone":
+                    member = str(body.get("member") or "hygge")
                     with station._lock:
                         station.zone_posts.append(body)
                         requested = str(body.get("zone_id") or "")
@@ -178,12 +189,13 @@ class MockStation:
                                 "error": f"Roon zone unavailable: {requested}",
                             }
                         else:
-                            station.selected_zone_id = match["zone_id"]
+                            station.selected_zone_ids[member] = match["zone_id"]
                             payload = {
                                 "ok": True,
                                 "selected_zone_id": match["zone_id"],
                                 "selected_zone_name": match["display_name"],
-                                "state": station.state("roon"),
+                                "member": member,
+                                "state": station.state("roon", member),
                             }
                     self.reply_json(payload, 200 if payload.get("ok") else 400)
                     return
@@ -225,10 +237,15 @@ class MockStation:
                 and (member is None or requested_member == member)
             )
 
-    def selected_zone_name(self) -> str:
+    def selected_zone_id(self, member: str = "hygge") -> str:
+        with self._lock:
+            return self.selected_zone_ids.get(member, "zone-bearblack")
+
+    def selected_zone_name(self, member: str = "hygge") -> str:
+        wanted = self.selected_zone_id(member)
         with self._lock:
             for zone in self.zones:
-                if zone["zone_id"] == self.selected_zone_id:
+                if zone["zone_id"] == wanted:
                     return str(zone["display_name"])
             return ZONE
 
@@ -313,7 +330,7 @@ class MockStation:
             },
             {"title": "Next Roon Track", "artist": "Roon", "duration": 200.0},
         ]
-        if self.selected_zone_id != "zone-bearblack":
+        if self.selected_zone_id(member) != "zone-bearblack":
             roon_queue.append(
                 {"title": "Symphony Roon Track", "artist": "Roon", "duration": 210.0}
             )
@@ -328,7 +345,7 @@ class MockStation:
                 "album": "Ballads",
                 "position": 12.0,
                 "duration": 240.0,
-                "source_label": f"Roon · {self.selected_zone_name()}",
+                "source_label": f"Roon · {self.selected_zone_name(member)}",
                 "cover_key": "roon-cover",
                 "cover_paused_key": "roon-cover",
                 "queue": roon_queue,
@@ -452,7 +469,7 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             close()
 
             # Benben's avatar menu has Zone (not Roon Zone), and the picker
-            # still posts only the selected zone_id; restore BearBlack.
+            # posts the zone AND the avatar it belongs to; restore BearBlack.
             tap_logical(1234, 46)
             time.sleep(0.5)
             capture("benben_avatar_menu")
@@ -461,10 +478,15 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             harness.settle(600)
             capture("benben_zone_picker")
             assert station.zone_requests > 0, "zone picker did not fetch /music/zones"
+            assert station.zone_request_members[-1] == "benben", station.zone_request_members
             roon_states_before = station.count_state("roon", "benben")
             tap_logical(1066, 243)
             time.sleep(1.2)
             assert station.zone_posts[-1]["zone_id"] == "zone-symphony", station.zone_posts[-1]
+            assert station.zone_posts[-1]["member"] == "benben", station.zone_posts[-1]
+            # Benben's own zone moved; Hygge's did not (each avatar has one).
+            assert station.selected_zone_id("benben") == "zone-symphony"
+            assert station.selected_zone_id("hygge") == "zone-bearblack"
             for _ in range(30):
                 if station.count_state("roon", "benben") > roon_states_before:
                     break
@@ -481,6 +503,8 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             tap_logical(1066, 171)
             time.sleep(1.2)
             assert station.zone_posts[-1]["zone_id"] == "zone-bearblack", station.zone_posts[-1]
+            assert station.zone_posts[-1]["member"] == "benben", station.zone_posts[-1]
+            assert station.selected_zone_id("benben") == "zone-bearblack"
             for _ in range(30):
                 if station.count_state("roon", "benben") > roon_states_before:
                     break
@@ -597,12 +621,13 @@ def verify(sim: Path, out: Path, show_log: bool) -> None:
             time.sleep(1.0)
             capture("hygge_zone_picker")
             assert station.zone_requests > zone_requests_before
+            assert station.zone_request_members[-1] == "hygge", station.zone_request_members
             tap_logical(600, 360)
             time.sleep(0.3)
 
             assert station.audio_requests == 0, "Roon opened local Tab5 audio"
             assert station.zone_requests > 0, "zone picker never fetched /music/zones"
-            assert station.selected_zone_id == "zone-bearblack"
+            assert station.selected_zone_id("hygge") == "zone-bearblack"
             assert station.count_state("listening", "benben") > 0
             assert station.count_state("roon", "benben") > 0
             assert station.count_state("listening", "hygge") > 0

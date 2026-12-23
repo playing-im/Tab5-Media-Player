@@ -1698,7 +1698,9 @@ void HyggeShelfScreen::open_roon_zone_picker() {
 
 void HyggeShelfScreen::schedule_roon_zones(uint32_t generation) {
     auto self = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
-    auto *context = new RoonZonesTaskContext{ self, generation };
+    // The zone belongs to the avatar whose menu opened the picker: each
+    // avatar has its own zone (the host keeps them apart).
+    auto *context = new RoonZonesTaskContext{ self, member_, generation };
 #ifdef ESP_PLATFORM
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
         roon_zones_task, "roon_zones", 12288, context, 1, nullptr, tskNO_AFFINITY,
@@ -1718,10 +1720,12 @@ void HyggeShelfScreen::roon_zones_task(void *arg) {
         auto *context = static_cast<RoonZonesTaskContext *>(arg);
         const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
         const uint32_t generation = context->generation;
+        const std::string member = context->member;
         delete context;
         std::string body;
         station::CallStatus status = station::CallStatus::Ok;
-        const bool ok = http_call("GET", "/music/zones", nullptr, &body, 8, &status);
+        const std::string path = "/music/zones?member=" + member;
+        const bool ok = http_call("GET", path.c_str(), nullptr, &body, 8, &status);
         if (!ok) {
             ESP_LOGW(kTAG, "roon zones failed: %s", station::call_status_name(status));
         }
@@ -1793,7 +1797,7 @@ void HyggeShelfScreen::select_roon_zone(const std::string &zone_id) {
     if (zone_id.empty()) return;
     auto self = std::static_pointer_cast<HyggeShelfScreen>(shared_from_this());
     auto *context = new RoonZoneSelectTaskContext{
-        self, zone_id, dark_ ? "dark" : "light",
+        self, member_, zone_id, dark_ ? "dark" : "light",
     };
 #ifdef ESP_PLATFORM
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
@@ -1814,12 +1818,14 @@ void HyggeShelfScreen::roon_zone_select_task(void *arg) {
     auto run = [](void *arg) {
         auto *context = static_cast<RoonZoneSelectTaskContext *>(arg);
         const std::weak_ptr<HyggeShelfScreen> weak = context->weak;
+        const std::string member = context->member;
         const std::string zone_id = context->zone_id;
         const std::string theme = context->theme;
         delete context;
         const std::string payload =
             "{\"zone_id\":\"" + json_escape(zone_id) + "\",\"theme\":\"" +
-            json_escape(theme) + "\"}";
+            json_escape(theme) + "\",\"member\":\"" + json_escape(member) +
+            "\"}";
         std::string response;
         const bool ok = http_call("POST", "/music/zone", payload.c_str(), &response);
         lv_lock();
