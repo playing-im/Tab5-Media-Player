@@ -629,6 +629,11 @@ bool HyggeShelfScreen::http_call(const char *method, const char *path, const cha
                                  std::string *response, int timeout_s,
                                  station::CallStatus *status) {
     if (status) *status = station::CallStatus::Unreachable;
+#ifdef ESP_PLATFORM
+    // Same guard as station::http_call: socket() before the Wi-Fi manager's
+    // bring_up() creates the tcpip thread aborts with "Invalid mbox".
+    if (wifi::manager().status().state == wifi::State::Off) return false;
+#endif
     const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (fd < 0) return false;
     timeval timeout = { timeout_s > 0 ? timeout_s : 4, 0 };

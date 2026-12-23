@@ -14,9 +14,22 @@
 #include <cstdlib>
 #include <cstring>
 
+#ifdef ESP_PLATFORM
+#include "wifi_manager.hpp"
+#endif
+
 namespace station {
 
 namespace {
+
+#ifdef ESP_PLATFORM
+// Calling lwIP's socket() before the Wi-Fi manager's bring_up() creates the
+// tcpip thread asserts with "tcpip_send_msg_wait_sem ... Invalid mbox".
+// The manager reports Off until bring_up runs; callers wait rather than crash.
+bool network_stack_ready() {
+    return wifi::manager().status().state != wifi::State::Off;
+}
+#endif
 // The host and port the device's station answers on. The simulator build lets
 // a developer point at a station on another machine or port with
 // TAB5_STATION_HOST / TAB5_STATION_PORT (e.g. a local station on 127.0.0.1);
@@ -114,6 +127,9 @@ bool connect_with_timeout(int fd, const char *host, uint16_t port, int timeout_s
 bool http_call(const char *method, const char *path, const char *body,
                std::string *response, CallStatus *status) {
     if (status) *status = CallStatus::Unreachable;
+#ifdef ESP_PLATFORM
+    if (!network_stack_ready()) return false;
+#endif
     const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (fd < 0) return false;
     // A favorite toggle may wait up to 20 s in the bridge (station waits 25 s);
@@ -170,6 +186,9 @@ bool http_get_binary(const char *path, uint8_t *dest, size_t capacity,
                      size_t *written) {
     if (!dest || capacity == 0 || !written) return false;
     *written = 0;
+#ifdef ESP_PLATFORM
+    if (!network_stack_ready()) return false;
+#endif
     const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (fd < 0) return false;
     timeval timeout = { 10, 0 };
@@ -226,6 +245,9 @@ bool http_stream_binary(const char *path,
                         const std::function<bool(uint8_t *, size_t)> &on_chunk,
                         int timeout_seconds) {
     if (!on_chunk) return false;
+#ifdef ESP_PLATFORM
+    if (!network_stack_ready()) return false;
+#endif
     const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (fd < 0) return false;
     const int timeout = timeout_seconds > 0 ? timeout_seconds : 10;
