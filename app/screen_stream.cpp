@@ -754,9 +754,12 @@ void start() {
     signal(SIGPIPE, SIG_IGN);
 #endif
 #ifdef ESP_PLATFORM
+    // /display/eco persists settings through NVS. ESP-IDF's flash cache-off
+    // path requires the calling task's stack in internal RAM, so this listener
+    // must not use an SPIRAM stack (it crashed on the first forced write).
     const BaseType_t created = xTaskCreatePinnedToCoreWithCaps(
         listener_task, "screen_stream", 8192, nullptr, 2, nullptr, tskNO_AFFINITY,
-        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        MALLOC_CAP_8BIT);
 #else
     const BaseType_t created =
         xTaskCreate(listener_task, "screen_stream", 8192, nullptr, 2, nullptr);
