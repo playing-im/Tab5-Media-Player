@@ -80,6 +80,8 @@ def verify(sim: Path, show_log: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="tab5-display-eco-nvs-") as temp:
         nvs = Path(temp) / "nvs.toml"
         nvs.write_text("[tab5mediaplayer]\n", encoding="utf-8")
+        fail_commit = Path(temp) / "fail-nvs-commit"
+        os.environ["SIMULATOR_NVS_FAIL_COMMIT_PATH"] = str(fail_commit)
         os.environ["TAB5_STATION_HOST"] = "127.0.0.1"
         os.environ["TAB5_STATION_PORT"] = "59999"
         os.environ["SIMULATOR_NVS_PATH"] = str(nvs)
@@ -127,6 +129,8 @@ def verify(sim: Path, show_log: bool) -> None:
                 b'{"force":true} trailing',
                 b'["force"]',
                 b'{"force":true,}',
+                b'{"force":true}\x0b',
+                b'{"force":true}\x0c',
             ):
                 code, invalid = call_raw("/display/eco", malformed)
                 assert code == 400 and invalid["error"] == "json parse error", (
@@ -165,6 +169,15 @@ def verify(sim: Path, show_log: bool) -> None:
                 [headers[:37], headers[37:] + body[:4], body[4:]]
             )
             assert code == 200 and segmented["timeout_ms"] == 1_200_000, segmented
+
+            # A failed final nvs_commit is reported and leaves the setting
+            # dirty, so the exact same request succeeds after the fault clears.
+            fail_commit.touch()
+            code, commit_failed = call("/display/eco", {"timeout_ms": 1_800_000})
+            assert code == 500 and "settings commit failed" in commit_failed["error"], commit_failed
+            fail_commit.unlink()
+            code, retried = call("/display/eco", {"timeout_ms": 1_800_000})
+            assert code == 200 and retried["timeout_ms"] == 1_800_000, retried
 
             code, restored = call("/display/eco", {"restore_defaults": True})
             assert code == 200 and restored["enabled"] is True, restored

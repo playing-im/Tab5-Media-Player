@@ -357,6 +357,10 @@ struct FlatField {
     std::string raw;
 };
 
+bool json_space(char ch) {
+    return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
+}
+
 bool valid_json_number(const std::string &token) {
     size_t pos = 0;
     if (pos < token.size() && token[pos] == '-') pos++;
@@ -443,7 +447,7 @@ std::string decode_key(const std::string &raw) {
 bool parse_flat_json(const std::string &body, std::vector<FlatField> &fields) {
     size_t pos = 0;
     auto skip_ws = [&]() {
-        while (pos < body.size() && std::isspace((unsigned char)body[pos])) pos++;
+        while (pos < body.size() && json_space(body[pos])) pos++;
     };
     skip_ws();
     if (pos >= body.size() || body[pos++] != '{') return false;
@@ -469,7 +473,7 @@ bool parse_flat_json(const std::string &body, std::vector<FlatField> &fields) {
             const size_t start = pos;
             while (pos < body.size() && body[pos] != ',' && body[pos] != '}') pos++;
             size_t end = pos;
-            while (end > start && std::isspace((unsigned char)body[end - 1])) end--;
+            while (end > start && json_space(body[end - 1])) end--;
             raw_value = body.substr(start, end - start);
             if (raw_value.empty() || raw_value.find_first_of(" \t\r\n") != std::string::npos) {
                 return false;
@@ -605,8 +609,13 @@ void handle_display_eco(int fd, const Request &req) {
     if (force && !(eco_screen::force_screen_off() || eco_screen::is_screen_off())) {
         force_failed = true;
     }
-    settings_commit();
+    const esp_err_t commit_result = settings_commit();
     lv_unlock();
+    if (commit_result != ESP_OK) {
+        display_error(fd, 500, "Internal Server Error",
+                      std::string("settings commit failed: ") + esp_err_to_name(commit_result));
+        return;
+    }
     if (force_failed) {
         display_error(fd, 409, "Conflict", "eco must be enabled and no keep-awake hold may be active");
         return;

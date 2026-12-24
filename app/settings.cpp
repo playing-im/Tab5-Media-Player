@@ -5,6 +5,7 @@
 
 #include "settings.hpp"
 #include "eco_screen.hpp"
+#include "esp_log.h"
 #include "media_player.hpp"
 #include "nvs_flash.h"
 #include "ui_orientation.hpp"
@@ -121,11 +122,16 @@ public:
         value_ = sanitize(std::move(value));
     }
 
-    bool commit(nvs_handle_t nvs) {
-        if (!modified_ || Codec<T>::set(nvs, K.text, value_) != ESP_OK) return false;
-        modified_ = false;
-        return true;
+    esp_err_t commit(nvs_handle_t nvs) {
+        if (!modified_) return ESP_OK;
+        // Keep modified_ set until the outer settings_commit has also
+        // completed nvs_commit successfully, so every failure remains
+        // retryable, including a later commit with the same requested value.
+        return Codec<T>::set(nvs, K.text, value_);
     }
+
+    bool modified() const { return modified_; }
+    void mark_committed() { modified_ = false; }
 
 private:
     static T sanitize(Input value) {
@@ -278,11 +284,25 @@ void settings_apply() {
     if (settings_wifi_enabled()) wifi::manager().set_enabled(true);
 }
 
-void settings_commit() {
-    if (!s_nvs_open) return;
-    bool written = false;
-    for_each_setting([&written](auto &setting) { written |= setting.commit(s_nvs); });
-    if (written) nvs_commit(s_nvs);
+esp_err_t settings_commit() {
+    if (!s_nvs_open) return ESP_ERR_NVS_NOT_INITIALIZED;
+    bool attempted = false;
+    esp_err_t result = ESP_OK;
+    for_each_setting([&](auto &setting) {
+        if (!setting.modified()) return;
+        attempted = true;
+        const esp_err_t err = setting.commit(s_nvs);
+        if (result == ESP_OK && err != ESP_OK) result = err;
+    });
+    if (result == ESP_OK && attempted) {
+        result = nvs_commit(s_nvs);
+    }
+    if (result == ESP_OK) {
+        for_each_setting([](auto &setting) { setting.mark_committed(); });
+    } else {
+        ESP_LOGW("settings", "NVS commit failed: %s", esp_err_to_name(result));
+    }
+    return result;
 }
 
 int settings_display_brightness() {
