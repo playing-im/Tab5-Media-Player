@@ -577,6 +577,18 @@ void handle_display_eco(int fd, const Request &req) {
         display_error(fd, 503, "Service Unavailable", "display eco is still initializing");
         return;
     }
+    // Reject a force that cannot hold before mutating any other setting. A
+    // restore may re-enable Eco first, but a keep-awake hold always wins.
+    if (force && !(has_on ? on : (restore || eco_screen::is_enabled()))) {
+        lv_unlock();
+        display_error(fd, 409, "Conflict", "eco must be enabled to force screen off");
+        return;
+    }
+    if (force && eco_screen::is_keep_awake()) {
+        lv_unlock();
+        display_error(fd, 409, "Conflict", "display is held awake by the active screen");
+        return;
+    }
     if (restore) {
         settings_set_eco_enabled(true);
         settings_set_screen_timeout_s(1800);

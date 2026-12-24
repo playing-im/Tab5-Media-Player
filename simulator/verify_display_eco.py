@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import socket
 import sys
 import tempfile
 import time
@@ -56,6 +57,23 @@ def call_raw(path: str, raw: bytes) -> tuple[int, dict]:
             return response.status, json.loads(response.read())
     except HTTPError as error:
         return error.code, json.loads(error.read())
+
+
+def call_raw_segments(chunks: list[bytes]) -> tuple[int, dict]:
+    with socket.create_connection(("127.0.0.1", 5089), timeout=3) as client:
+        client.settimeout(3)
+        for chunk in chunks:
+            client.sendall(chunk)
+            time.sleep(0.03)
+        client.shutdown(socket.SHUT_WR)
+        response = bytearray()
+        while True:
+            part = client.recv(4096)
+            if not part:
+                break
+            response.extend(part)
+    head, body = bytes(response).split(b"\r\n\r\n", 1)
+    return int(head.split(b" ", 2)[1]), json.loads(body)
 
 
 def verify(sim: Path, show_log: bool) -> None:
@@ -122,14 +140,48 @@ def verify(sim: Path, show_log: bool) -> None:
             code, still_disabled = call("/display/status")
             assert still_disabled["enabled"] is False and still_disabled["screen_off"] is False, still_disabled
 
+            # Valid JSON may contain whitespace and unknown scalar fields.
+            code, valid = call_raw(
+                "/display/eco",
+                b'{\n "on": true, "timeout_ms": 1200000, "future_scalar": "ok"\n}',
+            )
+            assert code == 200 and valid["enabled"] is True, valid
+            assert valid["timeout_ms"] == 1_200_000, valid
+            # Duplicate keys use the final value, like the Duo's JSON parser.
+            code, duplicate = call_raw("/display/eco", b'{"on":false,"on":true}')
+            assert code == 200 and duplicate["enabled"] is True, duplicate
+
+            # The request-line/header/body split that used to lose POST data
+            # must work just like a coalesced write.
+            body = b'{"timeout_ms":1200000}'
+            headers = (
+                "POST /display/eco HTTP/1.1\r\n"
+                "Host: 127.0.0.1\r\n"
+                "Content-Type: application/json\r\n"
+                f"Content-Length: {len(body)}\r\n"
+                "Connection: close\r\n\r\n"
+            ).encode("ascii")
+            code, segmented = call_raw_segments(
+                [headers[:37], headers[37:] + body[:4], body[4:]]
+            )
+            assert code == 200 and segmented["timeout_ms"] == 1_200_000, segmented
+
             code, restored = call("/display/eco", {"restore_defaults": True})
             assert code == 200 and restored["enabled"] is True, restored
             assert restored["timeout_ms"] == 1_800_000, restored
             assert restored["night_only"] is True and restored["no_clock_allow_off"] is False, restored
             assert restored["screen_off"] is False, restored
 
-            code, forced = call("/display/eco", {"force": True})
+            code, disabled = call("/display/eco", {"on": False})
+            assert code == 200 and disabled["enabled"] is False, disabled
+            # Restore is allowed to re-enable Eco before an atomic force; the
+            # old enabled=false admission check must not reject this command.
+            code, forced = call(
+                "/display/eco", {"restore_defaults": True, "force": True}
+            )
             assert code == 200 and forced["screen_off"] is True, forced
+            assert forced["enabled"] is True and forced["timeout_ms"] == 1_800_000, forced
+            assert forced["night_only"] is True and forced["no_clock_allow_off"] is False, forced
             assert forced["eco"] is True and forced["brightness"] == 0, forced
             # The Portal's backward-compatible Wake button sends on:true. It
             # must wake even though enabled was already true before force-off.
@@ -148,7 +200,7 @@ def verify(sim: Path, show_log: bool) -> None:
             persisted = nvs.read_text(encoding="utf-8")
             for key in ("screentimeout", "ecoenabled", "econight", "econoclock"):
                 assert key in persisted, (key, persisted)
-            print("PASS: Tab5 display status, Eco/Timeout, validation, force/wake, defaults and NVS", flush=True)
+            print("PASS: Tab5 display status, Eco/Timeout, segmented/strict POST, force/wake, defaults and NVS", flush=True)
         finally:
             harness.quit()
             link.close()
