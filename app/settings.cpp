@@ -218,6 +218,10 @@ Setting<"screentimeout", uint32_t, +[](uint32_t seconds) -> uint32_t {
                         : std::clamp(seconds, (uint32_t)1, (uint32_t)7200);
 }> s_screen_timeout{1800};
 
+Setting<"ecoenabled", uint8_t, sanitize_flag> s_eco_enabled{1};
+Setting<"econight", uint8_t, sanitize_flag> s_eco_night_only{1};
+Setting<"econoclock", uint8_t, sanitize_flag> s_eco_no_clock_allow_off{1};
+
 Setting<"shelfdark", uint8_t, sanitize_flag> s_shelf_dark{0};
 Setting<"shelfmember", uint8_t, sanitize_flag> s_shelf_benben{0};
 
@@ -249,6 +253,9 @@ void for_each_setting(Fn &&fn) {
     fn(s_video_input_stretch);
     fn(s_browser_layout);
     fn(s_screen_timeout);
+    fn(s_eco_enabled);
+    fn(s_eco_night_only);
+    fn(s_eco_no_clock_allow_off);
     fn(s_shelf_dark);
     fn(s_shelf_benben);
 }
@@ -295,6 +302,35 @@ uint32_t settings_screen_timeout_s() {
 void settings_set_screen_timeout_s(uint32_t seconds) {
     if (!s_screen_timeout.set(seconds)) return;
     eco_screen::set_timeout_ms(s_screen_timeout.get() * 1000u);
+}
+
+bool settings_eco_enabled() {
+    return s_eco_enabled.get() != 0;
+}
+
+void settings_set_eco_enabled(bool enabled) {
+    s_eco_enabled.set(enabled);
+    // Apply even when NVS was already equal: enabling Eco is also the Wake
+    // action, and Setting::set() deliberately returns false when unchanged.
+    eco_screen::set_enabled(enabled);
+}
+
+bool settings_eco_night_only() {
+    return s_eco_night_only.get() != 0;
+}
+
+void settings_set_eco_night_only(bool enabled) {
+    if (!s_eco_night_only.set(enabled)) return;
+    eco_screen::set_night_only(enabled);
+}
+
+bool settings_eco_no_clock_allow_off() {
+    return s_eco_no_clock_allow_off.get() != 0;
+}
+
+void settings_set_eco_no_clock_allow_off(bool allow) {
+    if (!s_eco_no_clock_allow_off.set(allow)) return;
+    eco_screen::set_no_clock_allow_off(allow);
 }
 
 bsp_pixel_format_t settings_display_pixel_format() {

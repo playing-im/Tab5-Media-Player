@@ -1383,7 +1383,7 @@ void LiveStreamScreen::tick() {
         }
         return;
     }
-    if (eco_screen::is_screen_off()) return;
+    if (eco_screen::is_active()) return;
     refresh();
     if (mode_ != UiMode::Bars || state_.load() != StreamState::Playing || paused_.load()) return;
     if (lv_display_get_inactive_time(nullptr) < kAutoHideMs) return;

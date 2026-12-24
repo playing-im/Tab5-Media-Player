@@ -13,4 +13,14 @@ inline bool night_allowed(long epoch_s, int local_hour) {
     return local_hour >= 21;
 }
 
+// Configurable form used by the device/portal Eco settings. The original
+// helper above keeps its legacy defaults (night-only on, unknown-clock off
+// allowed) so existing callers/tests do not silently change behavior.
+inline bool timeout_allowed(long epoch_s, int local_hour, bool night_only,
+                            bool no_clock_allow_off) {
+    if (!night_only) return true;
+    if (epoch_s < 1700000000L) return no_clock_allow_off;
+    return local_hour >= 21;
+}
+
 }  // namespace eco_screen

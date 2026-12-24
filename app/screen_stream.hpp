@@ -11,6 +11,10 @@
 // socket instead of the console.
 //
 // A panel without readback answers 501 with the reason, never a blank image.
+// The same listener also exposes GET /display/status and POST /display/eco;
+// those control paths are LVGL-locked and accept only bounded flat JSON.
+// Display writes are accepted only from loopback or the configured station
+// host; arbitrary LAN clients may read status but cannot change the panel.
 namespace screen_stream {
 
 inline constexpr uint16_t kPort = 5089;

@@ -28,6 +28,15 @@ int main() {
     check(eco_screen::night_allowed(0, 12), "unknown clock keeps old behavior");
     check(eco_screen::night_allowed(1700000000L - 1, 12), "pre-epoch keeps old behavior");
 
+    // Portal-configurable policy: night-only can be disabled, and an unknown
+    // clock can either preserve the old timeout or stay safely awake.
+    check(eco_screen::timeout_allowed(kValidEpoch, 12, false, false), "any-time eco ignores the hour");
+    check(!eco_screen::timeout_allowed(kValidEpoch, 12, true, true), "valid daytime clock still suppresses");
+    check(eco_screen::timeout_allowed(kValidEpoch, 21, true, false), "21:xx allows timeout without a clock fallback");
+    check(!eco_screen::timeout_allowed(0, 12, true, false), "unknown clock can stay awake");
+    check(eco_screen::timeout_allowed(0, 12, true, true), "unknown clock can preserve old timeout");
+    check(eco_screen::timeout_allowed(0, 12, false, false), "any-time eco ignores an unknown clock");
+
     if (failures == 0) std::printf("eco night gate tests passed\n");
     return failures == 0 ? 0 : 1;
 }

@@ -17,7 +17,10 @@
 
 #include "bsp.h"
 #include "bsp_harness.h"
+#include "eco_screen.hpp"
 #include "lvgl.hpp"
+#include "settings.hpp"
+#include "station_client.hpp"
 #include "imgf_encoder.h"
 #include "imgf_jpege.h"
 #include "media/psram_allocator.hpp"
@@ -42,7 +45,8 @@ const char *kTag = "screen_stream";
 constexpr int kDefaultQuality = 80;
 constexpr int kDefaultFps = 8;
 constexpr int kMaxFps = 15;
-constexpr size_t kReadRequestBytes = 2048;
+constexpr size_t kReadRequestBytes = 4096;
+constexpr size_t kMaxDisplayBodyBytes = 1024;
 
 // ── capture: the panel's shown image → JPEG, one row at a time ─────────────
 
@@ -161,7 +165,9 @@ bool send_str(int fd, const std::string &s) { return send_all(fd, s.data(), s.si
 
 // A parsed request line: path (without query) + the query values we know.
 struct Request {
+    std::string method;
     std::string path;
+    std::string body;
     int fps = kDefaultFps;
     int quality = kDefaultQuality;
 };
@@ -183,6 +189,7 @@ Request parse_request(const char *line) {
     std::string text(line);
     const size_t sp1 = text.find(' ');
     if (sp1 == std::string::npos) return req;
+    req.method = text.substr(0, sp1);
     const size_t sp2 = text.find(' ', sp1 + 1);
     std::string target = text.substr(sp1 + 1, sp2 == std::string::npos ? std::string::npos : sp2 - sp1 - 1);
     const size_t q = target.find('?');
@@ -209,6 +216,15 @@ void send_error(int fd, int code, const char *reason, const std::string &body) {
                                  std::to_string(body.size()) +
                                  "\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n" + body;
     send_str(fd, response);
+}
+
+void send_json(int fd, int code, const char *reason, const std::string &body) {
+    const std::string head = "HTTP/1.1 " + std::to_string(code) + " " + reason +
+                             "\r\nContent-Type: application/json\r\nContent-Length: " +
+                             std::to_string(body.size()) +
+                             "\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n";
+    send_str(fd, head);
+    send_str(fd, body);
 }
 
 void send_single_jpeg(int fd, const Request &req) {
@@ -269,34 +285,353 @@ void stream_mjpeg(int fd, const Request &req) {
     }
 }
 
-// Read the request line only — the client may send the request line and the
-// headers in separate segments, and a client that sends nothing must not hold
-// the single listener. The socket's SO_RCVTIMEO bounds the wait.
-bool read_request_line(int fd, char *buf, size_t capacity) {
+enum class RequestReadResult { Ok, Closed, TooLarge };
+
+// Read headers plus a bounded optional body. The old request-line-only reader
+// discarded a POST body when it arrived in the same recv() as the headers.
+// SO_RCVTIMEO still bounds every wait on the single listener.
+RequestReadResult read_request(int fd, char *buf, size_t capacity,
+                               size_t &body_offset, size_t &body_length) {
     size_t used = 0;
-    while (used + 1 < capacity) {
+    body_offset = 0;
+    body_length = 0;
+    for (;;) {
+        if (body_offset > 0 && used >= body_offset + body_length) {
+            buf[used] = '\0';
+            return RequestReadResult::Ok;
+        }
+        if (used + 1 >= capacity) return RequestReadResult::TooLarge;
         const ssize_t n = recv(fd, buf + used, capacity - 1 - used, 0);
-        if (n <= 0) break;
+        if (n <= 0) return RequestReadResult::Closed;
         used += (size_t)n;
         buf[used] = '\0';
-        if (memchr(buf, '\n', used)) break;
+        if (body_offset == 0) {
+            char *end = strstr(buf, "\r\n\r\n");
+            if (!end) continue;
+            body_offset = (size_t)(end - buf) + 4;
+            std::string headers(buf, body_offset);
+            for (auto &ch : headers) ch = (char)std::tolower((unsigned char)ch);
+            const size_t at = headers.find("\r\ncontent-length:");
+            if (at != std::string::npos) {
+                size_t pos = at + strlen("\r\ncontent-length:");
+                while (pos < headers.size() && (headers[pos] == ' ' || headers[pos] == '\t')) pos++;
+                char *number_end = nullptr;
+                const unsigned long long value = std::strtoull(headers.c_str() + pos, &number_end, 10);
+                if (number_end == headers.c_str() + pos || value > kMaxDisplayBodyBytes) {
+                    return RequestReadResult::TooLarge;
+                }
+                body_length = (size_t)value;
+            }
+            if (body_offset + body_length >= capacity) return RequestReadResult::TooLarge;
+        }
     }
-    if (used == 0) return false;
-    char *eol = strchr(buf, '\n');
-    if (eol) *eol = '\0';
-    const size_t len = strlen(buf);
-    if (len > 0 && buf[len - 1] == '\r') buf[len - 1] = '\0';
-    return buf[0] != '\0';
 }
 
-void handle_client(int fd) {
+std::string display_status(bool with_success) {
+    lv_lock();
+    const bool ready = eco_screen::is_ready();
+    const bool active = eco_screen::is_active();
+    const bool off = eco_screen::is_screen_off();
+    const std::string body =
+        std::string("{") + (with_success ? "\"success\":true," : "") +
+        "\"ready\":" + (ready ? "true" : "false") +
+        ",\"eco\":" + (active ? "true" : "false") +
+        ",\"enabled\":" + (eco_screen::is_enabled() ? "true" : "false") +
+        ",\"brightness\":" + std::to_string(eco_screen::brightness()) +
+        ",\"restore_brightness\":" + std::to_string(eco_screen::restore_brightness()) +
+        ",\"screen_off\":" + (off ? "true" : "false") +
+        ",\"sleeping\":" + (off ? "true" : "false") +
+        ",\"fading\":" + (eco_screen::is_fading() ? "true" : "false") +
+        ",\"timeout_ms\":" + std::to_string(eco_screen::timeout_ms()) +
+        ",\"idle_ms\":" + std::to_string(eco_screen::idle_ms()) +
+        ",\"clock_valid\":" + (eco_screen::is_clock_valid() ? "true" : "false") +
+        ",\"keep_awake\":" + (eco_screen::is_keep_awake() ? "true" : "false") +
+        ",\"night_only\":" + (eco_screen::is_night_only() ? "true" : "false") +
+        ",\"no_clock_allow_off\":" + (eco_screen::is_no_clock_allow_off() ? "true" : "false") + "}";
+    lv_unlock();
+    return body;
+}
+
+struct FlatField {
+    std::string key;
+    std::string raw;
+};
+
+bool valid_json_number(const std::string &token) {
+    size_t pos = 0;
+    if (pos < token.size() && token[pos] == '-') pos++;
+    if (pos >= token.size()) return false;
+    if (token[pos] == '0') {
+        pos++;
+    } else if (token[pos] >= '1' && token[pos] <= '9') {
+        while (pos < token.size() && token[pos] >= '0' && token[pos] <= '9') pos++;
+    } else {
+        return false;
+    }
+    if (pos < token.size() && token[pos] == '.') {
+        pos++;
+        const size_t start = pos;
+        while (pos < token.size() && token[pos] >= '0' && token[pos] <= '9') pos++;
+        if (pos == start) return false;
+    }
+    if (pos < token.size() && (token[pos] == 'e' || token[pos] == 'E')) {
+        pos++;
+        if (pos < token.size() && (token[pos] == '+' || token[pos] == '-')) pos++;
+        const size_t start = pos;
+        while (pos < token.size() && token[pos] >= '0' && token[pos] <= '9') pos++;
+        if (pos == start) return false;
+    }
+    return pos == token.size();
+}
+
+bool parse_json_string(const std::string &text, size_t &pos, std::string &raw) {
+    if (pos >= text.size() || text[pos] != '"') return false;
+    const size_t start = pos++;
+    while (pos < text.size()) {
+        const unsigned char ch = (unsigned char)text[pos++];
+        if (ch == '"') {
+            raw = text.substr(start, pos - start);
+            return true;
+        }
+        if (ch < 0x20) return false;
+        if (ch != '\\') continue;
+        if (pos >= text.size()) return false;
+        const char escape = text[pos++];
+        if (escape == 'u') {
+            if (pos + 4 > text.size()) return false;
+            for (size_t i = 0; i < 4; i++) {
+                const char hex = text[pos + i];
+                if (!std::isxdigit((unsigned char)hex)) return false;
+            }
+            pos += 4;
+        } else if (escape != '"' && escape != '\\' && escape != '/' &&
+                   escape != 'b' && escape != 'f' && escape != 'n' &&
+                   escape != 'r' && escape != 't') {
+            return false;
+        }
+    }
+    return false;
+}
+
+// Decode only the keys we read. Unknown keys may contain valid JSON escapes;
+// they are never mapped onto a known field unless the decoded text matches.
+std::string decode_key(const std::string &raw) {
+    std::string out;
+    for (size_t i = 1; i + 1 < raw.size(); i++) {
+        char ch = raw[i];
+        if (ch != '\\' || i + 2 >= raw.size()) {
+            out.push_back(ch);
+            continue;
+        }
+        const char escape = raw[++i];
+        if (escape == 'n' || escape == 'r' || escape == 't' || escape == 'b' ||
+            escape == 'f' || escape == 'u') {
+            // Escaped known command names are not produced by the Portal;
+            // preserve a non-matching marker rather than guessing unicode.
+            out.push_back('\x01');
+            if (escape == 'u') i += 4;
+        } else {
+            out.push_back(escape);
+        }
+    }
+    return out;
+}
+
+// Strict, flat JSON object parser: no nesting, arrays or trailing bytes. This
+// is intentionally smaller than a general JSON dependency, but rejects a key
+// hidden inside a nested object instead of acting on it via substring search.
+bool parse_flat_json(const std::string &body, std::vector<FlatField> &fields) {
+    size_t pos = 0;
+    auto skip_ws = [&]() {
+        while (pos < body.size() && std::isspace((unsigned char)body[pos])) pos++;
+    };
+    skip_ws();
+    if (pos >= body.size() || body[pos++] != '{') return false;
+    skip_ws();
+    if (pos < body.size() && body[pos] == '}') {
+        pos++;
+        skip_ws();
+        return pos == body.size();
+    }
+    for (;;) {
+        skip_ws();
+        std::string raw_key;
+        if (!parse_json_string(body, pos, raw_key)) return false;
+        skip_ws();
+        if (pos >= body.size() || body[pos++] != ':') return false;
+        skip_ws();
+        if (pos >= body.size()) return false;
+        std::string raw_value;
+        if (body[pos] == '"') {
+            if (!parse_json_string(body, pos, raw_value)) return false;
+        } else {
+            if (body[pos] == '{' || body[pos] == '[') return false;
+            const size_t start = pos;
+            while (pos < body.size() && body[pos] != ',' && body[pos] != '}') pos++;
+            size_t end = pos;
+            while (end > start && std::isspace((unsigned char)body[end - 1])) end--;
+            raw_value = body.substr(start, end - start);
+            if (raw_value.empty() || raw_value.find_first_of(" \t\r\n") != std::string::npos) {
+                return false;
+            }
+            if (raw_value != "true" && raw_value != "false" && raw_value != "null" &&
+                !valid_json_number(raw_value)) {
+                return false;
+            }
+        }
+        fields.push_back({decode_key(raw_key), raw_value});
+        skip_ws();
+        if (pos >= body.size()) return false;
+        if (body[pos] == ',') {
+            pos++;
+            continue;
+        }
+        if (body[pos] != '}') return false;
+        pos++;
+        skip_ws();
+        return pos == body.size();
+    }
+}
+
+bool json_field(const std::vector<FlatField> &fields, const char *key, std::string &raw) {
+    bool found = false;
+    for (const auto &field : fields) {
+        if (field.key == key) {
+            raw = field.raw;
+            found = true;
+        }
+    }
+    return found;
+}
+
+bool parse_bool_field(const std::vector<FlatField> &fields, const char *key,
+                      bool &present, bool &value, std::string &error) {
+    std::string raw;
+    present = json_field(fields, key, raw);
+    if (!present) return true;
+    if (raw == "true") value = true;
+    else if (raw == "false") value = false;
+    else {
+        error = std::string(key) + " must be a boolean";
+        return false;
+    }
+    return true;
+}
+
+void display_error(int fd, int code, const char *reason, const std::string &error) {
+    send_json(fd, code, reason, "{\"success\":false,\"error\":\"" + error + "\"}");
+}
+
+void handle_display_eco(int fd, const Request &req) {
+    std::vector<FlatField> fields;
+    if (!parse_flat_json(req.body, fields)) {
+        display_error(fd, 400, "Bad Request", "json parse error");
+        return;
+    }
+    bool has_on = false, on = false;
+    bool has_force = false, force = false;
+    bool has_wake = false, wake = false;
+    bool has_night = false, night_only = false;
+    bool has_no_clock = false, no_clock_allow_off = false;
+    bool has_restore = false, restore = false;
+    std::string error;
+    if (!parse_bool_field(fields, "on", has_on, on, error) ||
+        !parse_bool_field(fields, "force", has_force, force, error) ||
+        !parse_bool_field(fields, "wake", has_wake, wake, error) ||
+        !parse_bool_field(fields, "night_only", has_night, night_only, error) ||
+        !parse_bool_field(fields, "no_clock_allow_off", has_no_clock, no_clock_allow_off, error) ||
+        !parse_bool_field(fields, "restore_defaults", has_restore, restore, error)) {
+        display_error(fd, 400, "Bad Request", error);
+        return;
+    }
+    std::string timeout_raw;
+    const bool has_timeout = json_field(fields, "timeout_ms", timeout_raw);
+    if (!has_on && !has_force && !has_wake && !has_night && !has_no_clock &&
+        !has_restore && !has_timeout) {
+        display_error(fd, 400, "Bad Request", "a display setting or action is required");
+        return;
+    }
+    uint32_t timeout_ms = 0;
+    if (has_timeout) {
+        char *end = nullptr;
+        const long long value = std::strtoll(timeout_raw.c_str(), &end, 10);
+        if (!end || end == timeout_raw.c_str() || *end != '\0' || value < 0 ||
+            value > 7200000LL || value % 1000 != 0) {
+            display_error(fd, 400, "Bad Request", "timeout_ms must be 0..7200000 in whole seconds");
+            return;
+        }
+        timeout_ms = (uint32_t)value;
+    }
+    if (force && wake) {
+        display_error(fd, 400, "Bad Request", "force and wake cannot both be true");
+        return;
+    }
+    if (force && has_on && !on) {
+        display_error(fd, 400, "Bad Request", "force requires eco to be enabled");
+        return;
+    }
+
+    lv_lock();
+    if (!eco_screen::is_ready()) {
+        lv_unlock();
+        display_error(fd, 503, "Service Unavailable", "display eco is still initializing");
+        return;
+    }
+    if (restore) {
+        settings_set_eco_enabled(true);
+        settings_set_screen_timeout_s(1800);
+        settings_set_eco_night_only(true);
+        settings_set_eco_no_clock_allow_off(false);
+        eco_screen::activity();
+    }
+    if (has_timeout) settings_set_screen_timeout_s(timeout_ms / 1000u);
+    if (has_night) settings_set_eco_night_only(night_only);
+    if (has_no_clock) settings_set_eco_no_clock_allow_off(no_clock_allow_off);
+    if (has_on) settings_set_eco_enabled(on);
+    if (wake) eco_screen::activity();
+    bool force_failed = false;
+    if (force && !(eco_screen::force_screen_off() || eco_screen::is_screen_off())) {
+        force_failed = true;
+    }
+    settings_commit();
+    lv_unlock();
+    if (force_failed) {
+        display_error(fd, 409, "Conflict", "eco must be enabled and no keep-awake hold may be active");
+        return;
+    }
+    send_json(fd, 200, "OK", display_status(true));
+}
+
+bool display_write_allowed(const sockaddr_in &client) {
+    if (ntohl(client.sin_addr.s_addr) == INADDR_LOOPBACK) return true;
+    in_addr station_addr = {};
+    if (inet_pton(AF_INET, station::host(), &station_addr) != 1) return false;
+    return client.sin_addr.s_addr == station_addr.s_addr;
+}
+
+void handle_client(int fd, const sockaddr_in &client) {
     char buf[kReadRequestBytes];
     buf[0] = '\0';
-    // Only the request line matters: "METHOD target HTTP/1.x".
-    if (!read_request_line(fd, buf, sizeof(buf))) return;
+    size_t body_offset = 0;
+    size_t body_length = 0;
+    const RequestReadResult read = read_request(fd, buf, sizeof(buf), body_offset, body_length);
+    if (read == RequestReadResult::Closed) return;
+    if (read == RequestReadResult::TooLarge) {
+        display_error(fd, 413, "Payload Too Large", "request headers or body too large");
+        return;
+    }
 
-    const Request req = parse_request(buf);
-    if (req.path == "/screen.jpg") {
+    Request req = parse_request(buf);
+    req.body.assign(buf + body_offset, body_length);
+    if (req.path == "/display/status") {
+        if (req.method != "GET") display_error(fd, 405, "Method Not Allowed", "GET required");
+        else send_json(fd, 200, "OK", display_status(false));
+    } else if (req.path == "/display/eco") {
+        if (req.method != "POST") display_error(fd, 405, "Method Not Allowed", "POST required");
+        else if (!display_write_allowed(client)) {
+            display_error(fd, 403, "Forbidden", "display writes are limited to the station host");
+        } else handle_display_eco(fd, req);
+    } else if (req.path == "/screen.jpg") {
         send_single_jpeg(fd, req);
     } else if (req.path == "/screen.mjpeg") {
         stream_mjpeg(fd, req);
@@ -307,14 +642,10 @@ void handle_client(int fd) {
                                  ",\"height\":" + std::to_string(size.height) +
                                  ",\"readback\":" + (readable ? "true" : "false") +
                                  ",\"port\":" + std::to_string(kPort) + "}\n";
-        const std::string head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
-                                 std::to_string(body.size()) +
-                                 "\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n";
-        send_str(fd, head);
-        send_str(fd, body);
+        send_json(fd, 200, "OK", body);
     } else {
         send_error(fd, 404, "Not Found",
-                   "Try GET /screen.jpg, /screen.mjpeg or /screen/info.\n");
+                   "Try /screen.jpg, /screen.mjpeg, /screen/info, /display/status or /display/eco.\n");
     }
 }
 
@@ -369,7 +700,7 @@ void listener_task(void *) {
             vTaskDelay(pdMS_TO_TICKS(1000));
         }
     }
-    ESP_LOGI(kTag, "screen stream on port %u (/screen.jpg, /screen.mjpeg)", (unsigned)kPort);
+    ESP_LOGI(kTag, "screen stream on port %u (/screen.jpg, /screen.mjpeg, /display/status, /display/eco)", (unsigned)kPort);
 
     for (;;) {
         sockaddr_in client = {};
@@ -387,7 +718,7 @@ void listener_task(void *) {
         const int one = 1;
         setsockopt(cfd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
-        handle_client(cfd);
+        handle_client(cfd, client);
         close(cfd);
     }
 }
