@@ -27,8 +27,22 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "live/live_stats.hpp"
+
+#include "heap_info.hpp"
+
+#if defined(ESP_PLATFORM) && defined(CONFIG_FREERTOS_USE_TRACE_FACILITY) && \
+    defined(CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS)
+#define SCREEN_STREAM_CPU_STATS 1
+#include "freertos/idf_additions.h"
+#endif
+
+#ifdef ESP_PLATFORM
+#include "driver/temperature_sensor.h"
+#endif
 
 #ifdef ESP_PLATFORM
 #include "wifi_manager.hpp"
@@ -357,6 +371,133 @@ struct FlatField {
     std::string raw;
 };
 
+// ── /stats: long-run measurement counters ──────────────────────────────────
+
+#ifdef SCREEN_STREAM_CPU_STATS
+// Idle-fraction between consecutive /stats polls, per core. The runtime
+// counter is the esp_timer's microseconds (RUN_TIME_STATS_USING_ESP_TIMER),
+// so delta counter / delta wall time is the idle fraction directly.
+constexpr int kStatsCores = 2;  // ESP32-P4
+
+bool cpu_idle_pct(float *out_core0, float *out_core1, int64_t *window_ms) {
+    static int64_t s_prev_poll_us = 0;
+    static configRUN_TIME_COUNTER_TYPE s_prev_idle[kStatsCores] = {0, 0};
+
+    TaskStatus_t status;
+    configRUN_TIME_COUNTER_TYPE idle[kStatsCores] = {0, 0};
+    for (int core = 0; core < kStatsCores; core++) {
+        const TaskHandle_t idle_task = xTaskGetIdleTaskHandleForCore(core);
+        if (!idle_task) return false;
+        vTaskGetInfo(idle_task, &status, pdFALSE, eInvalid);
+        idle[core] = status.ulRunTimeCounter;
+    }
+
+    const int64_t now = esp_timer_get_time();
+    if (s_prev_poll_us == 0 || now <= s_prev_poll_us) {
+        s_prev_poll_us = now;
+        for (int core = 0; core < kStatsCores; core++) s_prev_idle[core] = idle[core];
+        return false;
+    }
+    const int64_t window_us = now - s_prev_poll_us;
+    float pct[kStatsCores] = {0, 0};
+    for (int core = 0; core < kStatsCores; core++) {
+        const configRUN_TIME_COUNTER_TYPE delta =
+            idle[core] >= s_prev_idle[core] ? idle[core] - s_prev_idle[core] : 0;
+        pct[core] = 100.0f * static_cast<float>(delta) / static_cast<float>(window_us);
+        if (pct[core] < 0.0f) pct[core] = 0.0f;
+        if (pct[core] > 100.0f) pct[core] = 100.0f;
+    }
+    s_prev_poll_us = now;
+    for (int core = 0; core < kStatsCores; core++) s_prev_idle[core] = idle[core];
+    *out_core0 = pct[0];
+    *out_core1 = pct[1];
+    *window_ms = window_us / 1000;
+    return true;
+}
+#endif
+
+#ifdef ESP_PLATFORM
+bool device_temp_c(float *out_celsius) {
+    static temperature_sensor_handle_t s_sensor = nullptr;
+    static bool s_failed = false;
+    if (s_failed) return false;
+    if (!s_sensor) {
+        temperature_sensor_config_t config = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
+        if (temperature_sensor_install(&config, &s_sensor) != ESP_OK || !s_sensor) {
+            s_failed = true;
+            return false;
+        }
+        if (temperature_sensor_enable(s_sensor) != ESP_OK) {
+            temperature_sensor_uninstall(s_sensor);
+            s_sensor = nullptr;
+            s_failed = true;
+            return false;
+        }
+    }
+    return temperature_sensor_get_celsius(s_sensor, out_celsius) == ESP_OK;
+}
+#endif
+
+std::string stats_body() {
+    const live_stats::Snapshot stream = live_stats::snapshot();
+    std::string body = "{\"stream\":{";
+    body += "\"active\":" + std::string(stream.active ? "true" : "false");
+    body += ",\"width\":" + std::to_string(stream.width);
+    body += ",\"height\":" + std::to_string(stream.height);
+    body += ",\"fps\":" + std::to_string(stream.fps);
+    body += ",\"video_presented\":" + std::to_string(stream.video_presented);
+    body += ",\"video_dropped\":" + std::to_string(stream.video_dropped);
+    body += ",\"video_late\":" + std::to_string(stream.video_late);
+    body += ",\"max_video_late_us\":" + std::to_string(stream.max_video_late_us);
+    body += ",\"audio_presented\":" + std::to_string(stream.audio_presented);
+    body += ",\"audio_dropped\":" + std::to_string(stream.audio_dropped);
+    body += ",\"last_video_pts_us\":" + std::to_string(stream.last_video_pts_us);
+    body += ",\"last_audio_pts_us\":" + std::to_string(stream.last_audio_pts_us);
+    body += ",\"av_drift_us\":" + std::to_string(stream.av_drift_us);
+    body += ",\"session_elapsed_us\":" + std::to_string(stream.session_elapsed_us);
+    body += "},\"heap\":{";
+#ifdef ESP_PLATFORM
+    body += "\"internal_free\":" + std::to_string(heap_internal_free());
+    body += ",\"internal_largest\":" + std::to_string(heap_internal_largest());
+    body += ",\"psram_free\":" + std::to_string(heap_psram_free());
+    body += ",\"psram_largest\":" +
+            std::to_string(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+#else
+    body += "\"internal_free\":0,\"internal_largest\":0,\"psram_free\":0,\"psram_largest\":0";
+#endif
+    body += "},\"cpu\":{";
+#ifdef SCREEN_STREAM_CPU_STATS
+    float idle0 = 0, idle1 = 0;
+    int64_t window_ms = 0;
+    if (cpu_idle_pct(&idle0, &idle1, &window_ms)) {
+        char core0[16], core1[16];
+        snprintf(core0, sizeof(core0), "%.1f", static_cast<double>(idle0));
+        snprintf(core1, sizeof(core1), "%.1f", static_cast<double>(idle1));
+        body += std::string("\"idle0_pct\":") + core0;
+        body += ",\"idle1_pct\":" + std::string(core1);
+        body += ",\"window_ms\":" + std::to_string(window_ms);
+    } else {
+        body += "\"idle0_pct\":null,\"idle1_pct\":null,\"window_ms\":0";
+    }
+#else
+    body += "\"idle0_pct\":null,\"idle1_pct\":null,\"window_ms\":0";
+#endif
+    body += "},\"temp_c\":";
+#ifdef ESP_PLATFORM
+    float celsius = 0;
+    if (device_temp_c(&celsius)) {
+        char temp[16];
+        snprintf(temp, sizeof(temp), "%.1f", static_cast<double>(celsius));
+        body += temp;
+    } else {
+        body += "null";
+    }
+#else
+    body += "null";
+#endif
+    body += ",\"uptime_s\":" + std::to_string(esp_timer_get_time() / 1000000) + "}";
+    return body;
+}
 bool json_space(char ch) {
     return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
 }
@@ -664,9 +805,13 @@ void handle_client(int fd, const sockaddr_in &client) {
                                  ",\"readback\":" + (readable ? "true" : "false") +
                                  ",\"port\":" + std::to_string(kPort) + "}\n";
         send_json(fd, 200, "OK", body);
+    } else if (req.path == "/stats") {
+        if (req.method != "GET") display_error(fd, 405, "Method Not Allowed", "GET required");
+        else send_json(fd, 200, "OK", stats_body());
     } else {
         send_error(fd, 404, "Not Found",
-                   "Try /screen.jpg, /screen.mjpeg, /screen/info, /display/status or /display/eco.\n");
+                   "Try /screen.jpg, /screen.mjpeg, /screen/info, /display/status, /display/eco "
+                   "or /stats.\n");
     }
 }
 

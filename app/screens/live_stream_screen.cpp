@@ -4,6 +4,7 @@
 
 #include "audio/audio_output.hpp"
 #include "eco_screen.hpp"
+#include "live/live_stats.hpp"
 #include "media/media_cache.hpp"
 #include "media_player.hpp"
 #include "playback/player.hpp"
@@ -602,6 +603,7 @@ int LiveStreamScreen::openListener(std::string *error) {
 bool LiveStreamScreen::startStream(std::string *error) {
     if (stream_active_) return true;
     stream_active_ = true;
+    live_stats::reset_session();
     stream_quit_.store(false);
     rx_started_ = false;
     pump_started_ = false;
@@ -717,6 +719,7 @@ bool LiveStreamScreen::startStream(std::string *error) {
 
 void LiveStreamScreen::stopStream() {
     if (!stream_active_) return;
+    live_stats::end_session();
     stream_quit_.store(true);
     paused_.store(false);
     pause_started_us_ = 0;
@@ -1019,6 +1022,7 @@ void LiveStreamScreen::dropOldest() {
     if (xQueueReceive(ready_, &oldest, 0) != pdTRUE) return;
     releaseSlot(oldest.slot);
     video_dropped_.fetch_add(1);
+    live_stats::note_video_dropped();
 }
 
 bool LiveStreamScreen::acquireSlot(int64_t due_us, int *slot) {
@@ -1052,6 +1056,7 @@ bool LiveStreamScreen::receiveVideo(const live_stream::PacketHeader &header) {
     if (header.payload_bytes > kSlotBytes || !fits) {
         if (!discardPayload(header.payload_bytes)) return false;
         video_dropped_.fetch_add(1);
+        live_stats::note_video_dropped();
         setError(header.payload_bytes > kSlotBytes ? "video frame exceeds the 512 KiB slot size"
                                                    : "Unsupported video dimensions");
         return true;
@@ -1061,6 +1066,7 @@ bool LiveStreamScreen::receiveVideo(const live_stream::PacketHeader &header) {
     if (!acquireSlot(due_us, &slot)) {
         if (!discardPayload(header.payload_bytes)) return false;
         video_dropped_.fetch_add(1);
+        live_stats::note_video_dropped();
         return true;
     }
     if (!readExact(client_fd_.load(), slots_[slot].data, header.payload_bytes)) {
@@ -1078,16 +1084,19 @@ bool LiveStreamScreen::receiveVideo(const live_stream::PacketHeader &header) {
         }
     }
 
-    VideoPacket packet = { slot, header.payload_bytes, due_us, generation_.load() };
+    VideoPacket packet = { slot, header.payload_bytes, due_us, generation_.load(),
+                           header.pts_us };
     slots_[slot].state.store(SlotState::Queued);
     if (xQueueSend(ready_, &packet, 0) != pdTRUE) {
         releaseSlot(slot);
         video_dropped_.fetch_add(1);
+        live_stats::note_video_dropped();
         return true;
     }
     width_.store(header.width);
     height_.store(header.height);
     fps_.store(header.format);
+    live_stats::note_geometry(header.width, header.height, header.format);
     if (header.pts_us > last_pts_us_.load()) last_pts_us_.store(header.pts_us);
     {
         std::lock_guard<std::mutex> guard(stream_lock_);
@@ -1128,6 +1137,7 @@ bool LiveStreamScreen::receiveAudio(const live_stream::PacketHeader &header) {
         header.payload_bytes > kAudioSlotBytes || (header.payload_bytes % frame_bytes) != 0) {
         if (!discardPayload(header.payload_bytes)) return false;
         audio_dropped_.fetch_add(1);
+        live_stats::note_audio_dropped();
         return true;
     }
 
@@ -1136,6 +1146,7 @@ bool LiveStreamScreen::receiveAudio(const live_stream::PacketHeader &header) {
     if (!acquireAudioSlot(due_us, &slot)) {
         if (!discardPayload(header.payload_bytes)) return false;
         audio_dropped_.fetch_add(1);
+        live_stats::note_audio_dropped();
         return true;
     }
     if (!readExact(client_fd_.load(), audio_slots_[slot].data, header.payload_bytes)) {
@@ -1143,11 +1154,13 @@ bool LiveStreamScreen::receiveAudio(const live_stream::PacketHeader &header) {
         return false;
     }
 
-    AudioPacket packet = { slot, header.payload_bytes, due_us, generation_.load() };
+    AudioPacket packet = { slot, header.payload_bytes, due_us, generation_.load(),
+                           header.pts_us };
     audio_slots_[slot].state.store(SlotState::Queued);
     if (xQueueSend(audio_ready_, &packet, 0) != pdTRUE) {
         releaseAudioSlot(slot);
         audio_dropped_.fetch_add(1);
+        live_stats::note_audio_dropped();
         return true;
     }
     if (header.pts_us > last_pts_us_.load()) last_pts_us_.store(header.pts_us);
@@ -1240,6 +1253,7 @@ void LiveStreamScreen::audioLoop() {
         slot.state.store(SlotState::Presented);
         const int64_t write_start_us = esp_timer_get_time();
         const esp_err_t err = audio_output_write(slot.data, packet.len);
+        live_stats::note_audio_presented(packet.pts_us);
         const int64_t write_cost_us = esp_timer_get_time() - write_start_us;
         stats_write_us += write_cost_us;
         if (write_cost_us > stats_max_write_us) stats_max_write_us = write_cost_us;
@@ -1275,6 +1289,7 @@ void LiveStreamScreen::dropOldestAudio() {
     if (xQueueReceive(audio_ready_, &oldest, 0) != pdTRUE) return;
     releaseAudioSlot(oldest.slot);
     const uint32_t dropped = audio_dropped_.fetch_add(1) + 1;
+    live_stats::note_audio_dropped();
     if (dropped == 1 || dropped % 25 == 0) {
         ESP_LOGW(TAG, "audio packet dropped (%u total, oldest due %+lld ms)",
                  (unsigned)dropped,
@@ -1331,9 +1346,13 @@ void LiveStreamScreen::pumpLoop() {
         Slot &slot = slots_[packet.slot];
         slot.state.store(SlotState::Presented);
         const int64_t due_us = packet.due_us + paused_total_us_.load();
+        const int64_t late_us = paused_.load() ? 0 : esp_timer_get_time() - due_us;
         if (!video_presenter_submit(slot.data, packet.len, releaseFrame, &slot, true,
                                     due_us)) {
             releaseSlot(packet.slot);
+            live_stats::note_video_dropped();
+        } else {
+            live_stats::note_video_presented(packet.pts_us, late_us);
         }
     }
 }

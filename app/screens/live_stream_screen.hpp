@@ -54,6 +54,7 @@ private:
         std::size_t len = 0;
         int64_t due_us = 0;
         uint32_t generation = 0;
+        uint64_t pts_us = 0;
     };
 
     struct AudioPacket {
@@ -61,6 +62,7 @@ private:
         std::size_t len = 0;
         int64_t due_us = 0;
         uint32_t generation = 0;
+        uint64_t pts_us = 0;
     };
 
     struct Reset {

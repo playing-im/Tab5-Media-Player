@@ -64,3 +64,10 @@ CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y
 # mode); CsiCamera keeps the persistent ISP allocation small by deinit-ing
 # esp_video when the last camera handle closes.
 CONFIG_ESP_VIDEO_DISABLE_MIPI_CSI_DRIVER_BACKUP_BUFFER=y
+
+# GET /stats samples per-core idle through the FreeRTOS runtime counters; the
+# U64 counter avoids the esp_timer's 32-bit wrap at ~71 min on long soaks.
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER=y
+CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64=y

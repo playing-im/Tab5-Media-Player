@@ -794,6 +794,19 @@ JPEG output and the encoder's block buffer are allocated in PSRAM
 (`PsramVector`, `alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`): a 720×1280
 frame at q80 is ~70 KB and the internal heap is what the video decoders need.
 
+`GET /stats` serves the live-stream measurement counters instead of pixels:
+the `live_stats` registry (`app/live/live_stats.{hpp,cpp}`, fed by
+`LiveStreamScreen` at its presentation and drop points) for presented/dropped
+per medium, last video/audio PTS with the audio-ahead-of-video drift and the
+late-frame worst case, heap watermarks, per-core CPU idle since the previous
+`/stats` poll (FreeRTOS runtime counters, esp_timer clock, U64 counter type —
+`CONFIG_FREERTOS_USE_TRACE_FACILITY` + `CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS`
++ `CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER` +
+`CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64` in the sdkconfig) and the SoC
+temperature through `esp_driver_tsens`. The simulator answers the same shape
+with zero heap and `null` cpu/temp. thinking's `tab5/feed/measure_run.py`
+polls it through a long soak and writes the gate report.
+
 The host recorder is thinking's `tab5/feed/screen_record.py` (pulls
 `/screen.mjpeg` into ffmpeg; `--still`, `--info`, `--rotate`).
 
