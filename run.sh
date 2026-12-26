@@ -24,6 +24,7 @@ Usage:
   run.sh esp32p4 [idf args...]                      idf.py on the device (default: flash monitor)
   run.sh esp32p4 --verify <port> <script> [args...] harness script against a flashed device
   run.sh esp32p4oc ...                              same as esp32p4, overclocked build (CPU 400MHz, PSRAM 220MHz)
+  run.sh esp32p4-rev3 ...                           same as esp32p4, rev>=3.0 boards (CPU 400MHz, PSRAM 250MHz; not yet booted)
 USAGE
     exit 1
 }
@@ -44,7 +45,7 @@ case "$TARGET" in
         "$SIM_BUILD/simulator"
     fi
     ;;
-  esp32p4|esp32p4oc)
+  esp32p4|esp32p4oc|esp32p4-rev3)
     if [ "$1" = "--verify" ]; then
         shift
         [ $# -ge 2 ] || usage

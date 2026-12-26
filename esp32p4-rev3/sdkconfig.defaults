@@ -1,0 +1,21 @@
+# Tab5 units whose ESP32-P4 is revision >= 3.0: 400 MHz CPU / 250 MHz PSRAM
+# silicon, unlike the rev < 3.0 boards this project first measured on
+# (360 MHz / 200 MHz). The base sdkconfig.defaults pins SELECTS_REV_LESS_V3=y,
+# so this overlay un-sets it and picks the rev3 clocks.
+#
+# NOT yet verified on glass — compiled only. Boot it once on a rev3 Tab5
+# before trusting any measurement from this target.
+#
+# Esptool refuses to flash this build to a rev < 3.0 chip, and refuses the
+# rev<3 build to a rev >= 3.0 chip — the guard that keeps the two lineages
+# from being confused.
+# CONFIG_ESP32P4_SELECTS_REV_LESS_V3 is not set
+CONFIG_ESP32P4_REV_MIN_300=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_400=y
+CONFIG_SPIRAM_SPEED_250M=y
+# Chained defaults do not carry the custom partition filename; esp32p4oc
+# re-declares it for the same reason.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../esp32p4/partitions.csv"
+# The rev<3 profile never enables the mdns console CLI (no console component
+# in this build); the rev3 default turns it on, so pin it off.
+CONFIG_MDNS_ENABLE_CONSOLE_CLI=n

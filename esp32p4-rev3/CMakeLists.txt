@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_SOURCE_DIR}/../esp32p4/sdkconfig.defaults;${CMAKE_CURRENT_SOURCE_DIR}/sdkconfig.defaults")
+include(${CMAKE_CURRENT_SOURCE_DIR}/../esp-devkit/devkit.cmake)
+devkit_idf_init(COMPONENT_DIRS ../esp32p4/main ../components ../app)
+project(tab5-media-player-rev3)
