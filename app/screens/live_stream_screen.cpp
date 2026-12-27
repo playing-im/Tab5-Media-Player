@@ -968,7 +968,15 @@ bool LiveStreamScreen::serveClient(int fd) {
 
     while (!stream_quit_.load()) {
         uint8_t bytes[live_stream::kHeaderBytes];
-        if (!readExact(fd, bytes, sizeof(bytes))) return false;
+        if (!readExact(fd, bytes, sizeof(bytes))) {
+            /* A pause keeps the host deliberately quiet (both workers wait on
+             * the playback clock), so a read timeout while paused is the
+             * stream being paused, not a dead peer. The host stays silent for
+             * the whole pause; resume traffic ends the quiet line. A peer that
+             * dies mid-pause is caught when the resume send fails. */
+            if (paused_.load() && !stream_quit_.load()) continue;
+            return false;
+        }
         live_stream::PacketHeader header;
         if (!live_stream::parse_header(bytes, &header)) {
             setError("Invalid T5M1 packet header");
