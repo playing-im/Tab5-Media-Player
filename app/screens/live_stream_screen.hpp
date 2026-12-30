@@ -24,11 +24,18 @@ struct VideoInsets;
 class LiveStreamScreen : public NavigationScreen {
 public:
     explicit LiveStreamScreen(std::string title = {}, bool story = false,
-                              uint32_t loader_accent = 0xF59E0B);
+                              uint32_t loader_accent = 0xF59E0B, bool greeting = false);
     ~LiveStreamScreen() override;
     void build() override;
     void onEnter() override;
     void onExit() override;
+
+    bool isGreeting() const { return greeting_; }
+    // LVGL thread only: non-owning pointer to the entered LiveStreamScreen.
+    static LiveStreamScreen *activeInstance();
+    // LVGL thread only: idempotently schedule pop of THIS screen (back to the
+    // exact prior screen_manager stack entry, never a stack reset/load).
+    void scheduleGreetingPop(const std::string &reason);
 
 private:
     enum class UiMode : uint8_t { Hidden, Bars, Settings };
@@ -83,6 +90,7 @@ private:
     void sendControl(bool paused);
     VideoInsets insets() const;
     void tick();
+    void tickGreeting();
     void refresh();
     void showStartError(const std::string &message);
 
@@ -157,6 +165,11 @@ private:
     bool sram_acquired_ = false;
     UiMode mode_ = UiMode::Bars;
     bsp_rotation_t rotation_ = BSP_ROTATION_0;
+    bool greeting_ = false;
+    bool entered_counted_ = false;
+    bool pop_scheduled_ = false;
+    int64_t greeting_last_playing_us_ = 0;
+    int64_t greeting_error_since_us_ = 0;
 
     lv_display_t *ui_ = nullptr;
     lv_obj_t *top_bar_ = nullptr;

@@ -24,7 +24,17 @@ bool video_presenter_pipelined();
 bool video_presenter_needs_source();
 bool video_presenter_submit(const uint8_t *data, std::size_t len,
                             VideoPresenterRelease release, void *ctx, bool present,
-                            int64_t due_us);
+                            int64_t due_us, uint64_t pts_us = UINT64_MAX);
+
+/* Optional observer invoked on the presenter worker task right after a frame
+ * has been drawn and presented via show_frame (never for repaints or frames
+ * dropped before draw, and never for submits that leave pts_us at the default
+ * UINT64_MAX sentinel). late_us is present-completion time minus due_us.
+ * Thread-safe to register/unregister with atomics; LiveStreamScreen clears it
+ * in onExit so live_stats can count frames actually presented rather than
+ * frames merely queued into the presenter. */
+using VideoPresenterPresentCb = void (*)(uint64_t pts_us, int64_t late_us, void *user);
+void video_presenter_set_present_cb(VideoPresenterPresentCb cb, void *user);
 void video_presenter_flush();
 void video_presenter_drain();
 

@@ -29,8 +29,10 @@ struct Snapshot {
     uint64_t last_video_pts_us = 0;
     uint64_t last_audio_pts_us = 0;
     // Last-audio minus last-video presented PTS at snapshot time: positive
-    // means the sound runs ahead of the picture. Meaningless before both
-    // media have presented at least one packet.
+    // means the sound runs ahead of the picture. Both sides now come from real
+    // output points (audio I2S write in audioLoop; video draw+present in the
+    // video_presenter present callback, not pump-queue submit which ran a
+    // pipeline depth ahead of glass). Meaningless before both have presented.
     int64_t av_drift_us = 0;
     int64_t session_elapsed_us = 0;
 };
@@ -42,8 +44,11 @@ void reset_session();
 // Video geometry as carried by the T5M1 video headers.
 void note_geometry(uint32_t width, uint32_t height, uint32_t fps);
 
-// A frame handed to the presenter. late_us is how far past its due time the
-// pump dequeued it (0 when it made its slot).
+// A video frame counted toward presented stats. LiveStreamScreen calls this
+// from the video_presenter present callback (after draw + present), passing the
+// stream pts_us of the presented frame and late_us = lateness beyond its
+// on-time tolerance (0 when within tolerance). Keep threshold simple (> 0 is
+// late) so existing host unit tests of the registry stay valid unchanged.
 void note_video_presented(uint64_t pts_us, int64_t late_us);
 void note_video_dropped();
 
