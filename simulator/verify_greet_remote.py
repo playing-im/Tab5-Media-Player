@@ -230,10 +230,6 @@ class StreamRunner:
         self.error: BaseException | None = None
         self.thread: threading.Thread | None = None
         self.allow_disconnect = False
-        vf_override = None
-        if fit == "blurred":
-            from image_fit import fit_filter
-            vf_override = fit_filter(1280, 720, suffix="fps=15,format=yuvj420p")
         self.config = StreamConfig(
             source=str(clip),
             width=1280,
@@ -245,7 +241,7 @@ class StreamRunner:
             audio_gain=gain,
             duration_s=duration,
             loop=False,
-            video_filter_override=vf_override,
+            video_fit=fit,
         )
 
     def __enter__(self) -> "StreamRunner":
