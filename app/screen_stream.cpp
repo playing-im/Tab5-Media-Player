@@ -18,6 +18,7 @@
 #include "bsp.h"
 #include "bsp_harness.h"
 #include "eco_screen.hpp"
+#include "greet.hpp"
 #include "lvgl.hpp"
 #include "settings.hpp"
 #include "station_client.hpp"
@@ -61,6 +62,7 @@ constexpr int kDefaultFps = 8;
 constexpr int kMaxFps = 15;
 constexpr size_t kReadRequestBytes = 4096;
 constexpr size_t kMaxDisplayBodyBytes = 1024;
+constexpr size_t kMaxGreetBodyBytes = 2048;
 
 // ── capture: the panel's shown image → JPEG, one row at a time ─────────────
 
@@ -182,9 +184,43 @@ struct Request {
     std::string method;
     std::string path;
     std::string body;
+    std::string content_type;
+    std::string transfer_encoding;
     int fps = kDefaultFps;
     int quality = kDefaultQuality;
 };
+
+size_t body_limit_for_path(const std::string &path) {
+    if (path == "/greet/play" || path == "/greet/stop") return kMaxGreetBodyBytes;
+    return kMaxDisplayBodyBytes;
+}
+
+// Extract a header value by case-insensitive header name, anchored at line
+// starts so a value containing "content-type:" cannot spoof another header.
+std::string header_value(const char *buf, size_t header_bytes, const std::string &name_lower) {
+    const std::string headers(buf, header_bytes);
+    std::string lower = headers;
+    for (auto &ch : lower) ch = (char)std::tolower((unsigned char)ch);
+    size_t line_end = lower.find("\r\n");
+    while (line_end != std::string::npos && line_end + 2 < lower.size()) {
+        const size_t line_start = line_end + 2;
+        const size_t next = lower.find("\r\n", line_start);
+        if (next == line_start) break;  // blank line: end of headers
+        if (lower.compare(line_start, name_lower.size(), name_lower) == 0 &&
+            line_start + name_lower.size() < lower.size() &&
+            lower[line_start + name_lower.size()] == ':') {
+            size_t value_start = line_start + name_lower.size() + 1;
+            size_t value_end = next == std::string::npos ? headers.size() : next;
+            while (value_start < value_end &&
+                   (headers[value_start] == ' ' || headers[value_start] == '\t')) value_start++;
+            while (value_end > value_start &&
+                   (headers[value_end - 1] == ' ' || headers[value_end - 1] == '\t')) value_end--;
+            return headers.substr(value_start, value_end - value_start);
+        }
+        line_end = next;
+    }
+    return {};
+}
 
 int query_int(const std::string &query, const char *key, int fallback) {
     const std::string needle = std::string(key) + "=";
@@ -331,7 +367,8 @@ RequestReadResult read_request(int fd, char *buf, size_t capacity,
                 while (pos < headers.size() && (headers[pos] == ' ' || headers[pos] == '\t')) pos++;
                 char *number_end = nullptr;
                 const unsigned long long value = std::strtoull(headers.c_str() + pos, &number_end, 10);
-                if (number_end == headers.c_str() + pos || value > kMaxDisplayBodyBytes) {
+                const size_t max_body = body_limit_for_path(parse_request(buf).path);
+                if (number_end == headers.c_str() + pos || value > max_body) {
                     return RequestReadResult::TooLarge;
                 }
                 body_length = (size_t)value;
@@ -495,7 +532,9 @@ std::string stats_body() {
 #else
     body += "null";
 #endif
-    body += ",\"uptime_s\":" + std::to_string(esp_timer_get_time() / 1000000) + "}";
+    body += ",\"uptime_s\":" + std::to_string(esp_timer_get_time() / 1000000);
+    body += ",\"greet\":" + greet::statusObjectJson();
+    body += "}";
     return body;
 }
 bool json_space(char ch) {
@@ -771,6 +810,227 @@ bool display_write_allowed(const sockaddr_in &client) {
     return client.sin_addr.s_addr == station_addr.s_addr;
 }
 
+// ── /greet/*: remote greeting open / stop / status ──────────────────────────
+//
+// HTTP handler runs on the screen_stream listener task, never on the LVGL
+// thread. It validates method, allowlist, content type and flat JSON here,
+// then delegates state changes to greet::requestPlay/requestStop which only
+// flip mutex-guarded state and enqueue lv_async_call work for the LVGL thread.
+
+std::string greet_json_escape(const std::string &text) {
+    std::string out;
+    out.reserve(text.size() + 8);
+    for (const unsigned char ch : text) {
+        switch (ch) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            default:
+                if (ch < 0x20) {
+                    static const char hex[] = "0123456789abcdef";
+                    out += "\\u00";
+                    out.push_back(hex[(ch >> 4) & 0xF]);
+                    out.push_back(hex[ch & 0xF]);
+                } else {
+                    out.push_back(static_cast<char>(ch));
+                }
+                break;
+        }
+    }
+    return out;
+}
+
+void greet_error(int fd, int code, const char *reason, const std::string &error_code,
+                 const std::string &message) {
+    send_json(fd, code, reason,
+              "{\"ok\":false,\"error\":\"" + error_code + "\",\"message\":\"" +
+                  greet_json_escape(message) + "\"}");
+}
+
+bool greet_content_type_ok(const std::string &content_type) {
+    if (content_type.empty()) return true;  // lenient: missing Content-Type allowed
+    std::string media = content_type;
+    const size_t semi = media.find(';');
+    if (semi != std::string::npos) media = media.substr(0, semi);
+    auto is_ws = [](char ch) { return ch == ' ' || ch == '\t'; };
+    while (!media.empty() && is_ws(media.front())) media.erase(media.begin());
+    while (!media.empty() && is_ws(media.back())) media.pop_back();
+    for (auto &ch : media) ch = (char)std::tolower((unsigned char)ch);
+    return media == "application/json";
+}
+
+bool hex4(const std::string &text, size_t pos, uint32_t &out) {
+    out = 0;
+    for (size_t i = 0; i < 4; i++) {
+        const char ch = text[pos + i];
+        out <<= 4;
+        if (ch >= '0' && ch <= '9') out |= (uint32_t)(ch - '0');
+        else if (ch >= 'a' && ch <= 'f') out |= (uint32_t)(ch - 'a' + 10);
+        else if (ch >= 'A' && ch <= 'F') out |= (uint32_t)(ch - 'A' + 10);
+        else return false;
+    }
+    return true;
+}
+
+// Decode a FlatField string token (raw includes the surrounding quotes) into
+// a plain UTF-8 string. Rejects non-string tokens, lone surrogates and NUL.
+bool decode_json_string_token(const std::string &raw, std::string &out) {
+    if (raw.size() < 2 || raw.front() != '"' || raw.back() != '"') return false;
+    out.clear();
+    for (size_t i = 1; i + 1 < raw.size(); i++) {
+        const char ch = raw[i];
+        if (ch != '\\') {
+            out.push_back(ch);
+            continue;
+        }
+        if (i + 2 >= raw.size()) return false;
+        const char esc = raw[++i];
+        switch (esc) {
+            case '"': out.push_back('"'); break;
+            case '\\': out.push_back('\\'); break;
+            case '/': out.push_back('/'); break;
+            case 'b': out.push_back('\b'); break;
+            case 'f': out.push_back('\f'); break;
+            case 'n': out.push_back('\n'); break;
+            case 'r': out.push_back('\r'); break;
+            case 't': out.push_back('\t'); break;
+            case 'u': {
+                uint32_t cp = 0;
+                if (i + 5 >= raw.size() || !hex4(raw, i + 1, cp)) return false;
+                i += 4;
+                if (cp == 0 || (cp >= 0xD800 && cp <= 0xDFFF)) return false;
+                if (cp < 0x80) {
+                    out.push_back((char)cp);
+                } else if (cp < 0x800) {
+                    out.push_back((char)(0xC0 | (cp >> 6)));
+                    out.push_back((char)(0x80 | (cp & 0x3F)));
+                } else {
+                    out.push_back((char)(0xE0 | (cp >> 12)));
+                    out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
+                    out.push_back((char)(0x80 | (cp & 0x3F)));
+                }
+                break;
+            }
+            default: return false;
+        }
+    }
+    return true;
+}
+
+bool valid_request_label(const std::string &value, size_t max_bytes) {
+    if (value.empty() || value.size() > max_bytes) return false;
+    for (const unsigned char ch : value) {
+        if (ch < 0x20 || ch == 0x7F) return false;
+    }
+    return true;
+}
+
+void handle_greet_play(int fd, const Request &req) {
+    if (!req.transfer_encoding.empty()) {
+        greet_error(fd, 400, "Bad Request", "unsupported_transfer_encoding",
+                    "send Content-Length, not Transfer-Encoding");
+        return;
+    }
+    if (!greet_content_type_ok(req.content_type)) {
+        greet_error(fd, 400, "Bad Request", "invalid_content_type",
+                    "Content-Type must be application/json when present");
+        return;
+    }
+    std::vector<FlatField> fields;
+    if (!parse_flat_json(req.body, fields)) {
+        greet_error(fd, 400, "Bad Request", "json_parse_error",
+                    "body must be a flat JSON object ({} is valid)");
+        return;
+    }
+    for (const auto &field : fields) {
+        if (field.key != "kind" && field.key != "request_id") {
+            greet_error(fd, 400, "Bad Request", "unknown_field",
+                        "only kind and request_id are accepted");
+            return;
+        }
+    }
+    std::string kind = "manual";
+    std::string kind_raw;
+    if (json_field(fields, "kind", kind_raw)) {
+        if (!decode_json_string_token(kind_raw, kind) ||
+            (kind != "tts" && kind != "expression" && kind != "manual")) {
+            greet_error(fd, 400, "Bad Request", "invalid_kind",
+                        "kind must be tts, expression or manual");
+            return;
+        }
+    }
+    std::string request_id;
+    std::string id_raw;
+    if (json_field(fields, "request_id", id_raw)) {
+        if (!decode_json_string_token(id_raw, request_id) ||
+            request_id.size() > 64) {
+            greet_error(fd, 400, "Bad Request", "invalid_request_id",
+                        "request_id must be a printable string of at most 64 bytes");
+            return;
+        }
+        for (const unsigned char ch : request_id) {
+            if (ch < 0x20 || ch == 0x7F) {
+                greet_error(fd, 400, "Bad Request", "invalid_request_id",
+                            "request_id must not contain control characters");
+                return;
+            }
+        }
+    }
+
+    const greet::PlayOutcome outcome = greet::requestPlay(kind, request_id);
+    switch (outcome.status) {
+        case greet::PlayStatus::Started:
+        case greet::PlayStatus::AlreadyActive:
+            send_json(fd, 200, "OK", outcome.body_json);
+            return;
+        case greet::PlayStatus::BusyGreeting:
+        case greet::PlayStatus::BusyStream:
+            send_json(fd, 409, "Conflict", outcome.body_json);
+            return;
+        case greet::PlayStatus::Unavailable:
+            send_json(fd, 503, "Service Unavailable", outcome.body_json);
+            return;
+    }
+}
+
+void handle_greet_stop(int fd, const Request &req) {
+    if (!req.transfer_encoding.empty()) {
+        greet_error(fd, 400, "Bad Request", "unsupported_transfer_encoding",
+                    "send Content-Length, not Transfer-Encoding");
+        return;
+    }
+    std::string reason = "http_stop";
+    if (!req.body.empty()) {
+        if (!greet_content_type_ok(req.content_type)) {
+            greet_error(fd, 400, "Bad Request", "invalid_content_type",
+                        "Content-Type must be application/json when present");
+            return;
+        }
+        std::vector<FlatField> fields;
+        if (!parse_flat_json(req.body, fields)) {
+            greet_error(fd, 400, "Bad Request", "json_parse_error",
+                        "body must be a flat JSON object when non-empty");
+            return;
+        }
+        for (const auto &field : fields) {
+            if (field.key != "reason") {
+                greet_error(fd, 400, "Bad Request", "unknown_field",
+                            "only reason is accepted on /greet/stop");
+                return;
+            }
+        }
+        std::string reason_raw;
+        if (json_field(fields, "reason", reason_raw)) {
+            if (!decode_json_string_token(reason_raw, reason) ||
+                !valid_request_label(reason, 64)) {
+                greet_error(fd, 400, "Bad Request", "invalid_reason",
+                            "reason must be a non-empty printable string of at most 64 bytes");
+                return;
+            }
+        }
+    }
+    send_json(fd, 200, "OK", greet::requestStop(reason));
+}
+
 void handle_client(int fd, const sockaddr_in &client) {
     char buf[kReadRequestBytes];
     buf[0] = '\0';
@@ -785,6 +1045,8 @@ void handle_client(int fd, const sockaddr_in &client) {
 
     Request req = parse_request(buf);
     req.body.assign(buf + body_offset, body_length);
+    req.content_type = header_value(buf, body_offset, "content-type");
+    req.transfer_encoding = header_value(buf, body_offset, "transfer-encoding");
     if (req.path == "/display/status") {
         if (req.method != "GET") display_error(fd, 405, "Method Not Allowed", "GET required");
         else send_json(fd, 200, "OK", display_status(false));
@@ -808,10 +1070,30 @@ void handle_client(int fd, const sockaddr_in &client) {
     } else if (req.path == "/stats") {
         if (req.method != "GET") display_error(fd, 405, "Method Not Allowed", "GET required");
         else send_json(fd, 200, "OK", stats_body());
+    } else if (req.path == "/greet/play") {
+        if (req.method != "POST") {
+            greet_error(fd, 405, "Method Not Allowed", "method_not_allowed", "POST required");
+        } else if (!display_write_allowed(client)) {
+            greet_error(fd, 403, "Forbidden", "forbidden",
+                        "greet play is limited to the station host");
+        } else handle_greet_play(fd, req);
+    } else if (req.path == "/greet/stop") {
+        if (req.method != "POST") {
+            greet_error(fd, 405, "Method Not Allowed", "method_not_allowed", "POST required");
+        } else if (!display_write_allowed(client)) {
+            greet_error(fd, 403, "Forbidden", "forbidden",
+                        "greet stop is limited to the station host");
+        } else handle_greet_stop(fd, req);
+    } else if (req.path == "/greet/status") {
+        if (req.method != "GET") {
+            greet_error(fd, 405, "Method Not Allowed", "method_not_allowed", "GET required");
+        } else {
+            send_json(fd, 200, "OK", greet::statusEnvelopeJson());
+        }
     } else {
         send_error(fd, 404, "Not Found",
-                   "Try /screen.jpg, /screen.mjpeg, /screen/info, /display/status, /display/eco "
-                   "or /stats.\n");
+                   "Try /screen.jpg, /screen.mjpeg, /screen/info, /display/status, /display/eco, "
+                   "/greet/play, /greet/stop, /greet/status or /stats.\n");
     }
 }
 

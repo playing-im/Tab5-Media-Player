@@ -4,6 +4,7 @@
 
 #include "audio/audio_output.hpp"
 #include "eco_screen.hpp"
+#include "greet.hpp"
 #include "live/live_stats.hpp"
 #include "media/media_cache.hpp"
 #include "media_player.hpp"
@@ -60,6 +61,16 @@ static constexpr int32_t kOverlayBufferLines = 32;
 static constexpr uint32_t kBarColor = 0x101010;
 static constexpr uint32_t kMessageColor = 0xffb74d;
 static constexpr const char *kTitle = "Live Stream";
+
+// Greeting mode: Tab5's panel is physically 720x1280 and the main UI is locked
+// to BSP_ROTATION_90 landscape (app_entry ui_orientation_start(..., true,
+// BSP_ROTATION_90)); BSP_ROTATION_90 is therefore the upright landscape glass
+// orientation (is_portrait treats 0/180 as portrait). Zero insets for the whole
+// greeting, no 4 s bar window, and timed pop back to the exact prior screen.
+static constexpr bsp_rotation_t kGreetingRotation = BSP_ROTATION_90;
+static constexpr int64_t kGreetingEndedPopUs = 1500000;
+static constexpr int64_t kGreetingErrorPopUs = 1500000;
+static constexpr int64_t kGreetingNotPlayingTimeoutUs = 15000000;
 
 struct ControlSend {
     int fd = -1;
@@ -124,15 +135,39 @@ static lv_obj_t *create_bar(lv_obj_t *parent, int32_t width, int32_t height, lv_
     return bar;
 }
 
-LiveStreamScreen::LiveStreamScreen(std::string title, bool story, uint32_t loader_accent)
-    : media_title_(std::move(title)), story_(story), loader_accent_(loader_accent) {}
+LiveStreamScreen::LiveStreamScreen(std::string title, bool story, uint32_t loader_accent,
+                                   bool greeting)
+    : greeting_(greeting), media_title_(std::move(title)), story_(story),
+      loader_accent_(loader_accent) {}
 
 void LiveStreamScreen::build() {
     lv_obj_set_style_bg_color(root_, lv_color_black(), 0);
 }
 
+LiveStreamScreen *LiveStreamScreen::activeInstance() {
+    return s_active;
+}
+
+void LiveStreamScreen::scheduleGreetingPop(const std::string &reason) {
+    if (!greeting_ || exited() || pop_scheduled_) return;
+    pop_scheduled_ = true;
+    greet::notifyGreetingStopping(reason);
+    // Defer pop off the current LVGL timer/event stack and hold only a weak_ptr:
+    // if an external pop/top()/load() already removed us (exited_ = true) or
+    // pushed another screen above us, this lambda must not touch the stack.
+    std::weak_ptr<LiveStreamScreen> weak =
+        std::static_pointer_cast<LiveStreamScreen>(shared_from_this());
+    lv_async_call([weak] {
+        auto self = weak.lock();
+        if (!self || self->exited()) return;
+        if (screen_manager.current_screen() != self.get()) return;
+        screen_manager.pop();
+    });
+}
+
 VideoInsets LiveStreamScreen::insets() const {
     VideoInsets insets;
+    if (greeting_) return insets;
     switch (mode_) {
     case UiMode::Bars:
         add_inset(insets, panel_edge(Edge::Top, rotation_), kBarHeight);
@@ -262,6 +297,12 @@ void LiveStreamScreen::buildUi() {
     lv_obj_set_size(video, lv_pct(100), lv_pct(100));
     lv_obj_set_scrollable(video, false);
     lv_obj_add_event_fn(video, LV_EVENT_CLICKED, [this](lv_event_t *) {
+        if (greeting_) {
+            // Greeting touch interrupt: same local exit path as /greet/stop
+            // (stop stream, release SRAM/presenter, pop to exact prior screen).
+            scheduleGreetingPop("touch");
+            return;
+        }
         if (state_.load() == StreamState::Playing) {
             setPaused(!paused_.load());
             return;
@@ -349,8 +390,10 @@ void LiveStreamScreen::buildBottomBar(lv_obj_t *parent) {
 }
 
 void LiveStreamScreen::setMode(UiMode mode) {
+    if (greeting_ && mode != UiMode::Hidden) return;
     if (!ui_ || mode == mode_) return;
     mode_ = mode;
+    if (greeting_) greet::setGreetingUiMode(static_cast<int>(mode));
 
     if (mode != UiMode::Bars) {
         lv_obj_set_hidden(top_bar_, true);
@@ -377,6 +420,7 @@ void LiveStreamScreen::setMode(UiMode mode) {
 }
 
 void LiveStreamScreen::requestMode(UiMode mode) {
+    if (greeting_) return;
     lv_async_call([this, mode] {
         if (s_active == this) setMode(mode);
     });
@@ -411,6 +455,7 @@ void LiveStreamScreen::sendControl(bool pause) {
 }
 
 void LiveStreamScreen::setPaused(bool paused) {
+    if (greeting_) return;
     if (paused_.load() == paused) return;
     if (paused) {
         pause_started_us_ = esp_timer_get_time();
@@ -431,6 +476,7 @@ void LiveStreamScreen::setPaused(bool paused) {
 }
 
 void LiveStreamScreen::rotate(bsp_rotation_t rotation) {
+    if (greeting_) rotation = kGreetingRotation;
     if (rotation == rotation_) return;
     rotation_ = rotation;
     video_presenter_set_rotation(rotation);
@@ -453,10 +499,21 @@ void LiveStreamScreen::rotate(bsp_rotation_t rotation) {
 
 void LiveStreamScreen::onEnter() {
     s_active = this;
+    if (!entered_counted_) {
+        entered_counted_ = true;
+        greet::liveScreenEntered();
+    }
     media_cache_stop();
     wifi::manager().set_power_save(wifi::PowerSave::None);
-    rotation_ = ui_orientation_current();
-    mode_ = UiMode::Bars;
+    rotation_ = greeting_ ? kGreetingRotation : ui_orientation_current();
+    mode_ = greeting_ ? UiMode::Hidden : UiMode::Bars;
+    pop_scheduled_ = false;
+    greeting_error_since_us_ = 0;
+    greeting_last_playing_us_ = esp_timer_get_time();
+    if (greeting_) {
+        greet::setGreetingUiMode(static_cast<int>(mode_));
+        greet::notifyGreetingEnter();
+    }
     online_ = false;
     paused_.store(false);
     pause_started_us_ = 0;
@@ -470,7 +527,8 @@ void LiveStreamScreen::onEnter() {
         stream_error_.clear();
     }
     if (!openOverlay()) {
-        showStartError({});
+        if (greeting_) scheduleGreetingPop("start_overlay_failed");
+        else showStartError({});
         return;
     }
     eco_screen::playback_begin(!story_);
@@ -481,7 +539,8 @@ void LiveStreamScreen::onEnter() {
         closeOverlay();
         media_player_release_sram();
         sram_acquired_ = false;
-        showStartError(video_presenter_error());
+        if (greeting_) scheduleGreetingPop("start_presenter_failed");
+        else showStartError(video_presenter_error());
         return;
     }
     presenter_started_ = true;
@@ -494,7 +553,8 @@ void LiveStreamScreen::onEnter() {
         closeOverlay();
         media_player_release_sram();
         sram_acquired_ = false;
-        showStartError(video_presenter_error());
+        if (greeting_) scheduleGreetingPop("start_decoder_failed");
+        else showStartError(video_presenter_error());
         return;
     }
     player_close();
@@ -537,6 +597,14 @@ void LiveStreamScreen::onExit() {
     state_.store(StreamState::Offline);
     wifi::manager().set_power_save(wifi::PowerSave::Default);
     media_cache_start();
+    if (greeting_) {
+        greet::setGreetingUiMode(0);
+        greet::notifyGreetingExit();
+    }
+    if (entered_counted_) {
+        entered_counted_ = false;
+        greet::liveScreenExited();
+    }
 }
 
 LiveStreamScreen::~LiveStreamScreen() {
@@ -701,6 +769,7 @@ bool LiveStreamScreen::startStream(std::string *error) {
 #endif
                     audio_started_ = audio == pdPASS;
                     if (rx_started_ && pump_started_ && audio_started_) {
+                        greet::setStreamListening(true);
                         state_.store(StreamState::Listening);
                         ESP_LOGI(TAG, "listening on TCP port %u", live_stream::kPort);
                         return true;
@@ -718,6 +787,7 @@ bool LiveStreamScreen::startStream(std::string *error) {
 }
 
 void LiveStreamScreen::stopStream() {
+    greet::setStreamListening(false);
     if (!stream_active_) return;
     live_stats::end_session();
     stream_quit_.store(true);
@@ -1400,6 +1470,10 @@ std::string LiveStreamScreen::streamError() const {
 }
 
 void LiveStreamScreen::tick() {
+    if (greeting_) {
+        tickGreeting();
+        return;
+    }
     if (state_.load() == StreamState::Ended) {
         refresh();
         if (ended_at_us_ && esp_timer_get_time() - ended_at_us_ > 1500000) {
@@ -1415,6 +1489,45 @@ void LiveStreamScreen::tick() {
     if (mode_ != UiMode::Bars || state_.load() != StreamState::Playing || paused_.load()) return;
     if (lv_display_get_inactive_time(nullptr) < kAutoHideMs) return;
     setMode(UiMode::Hidden);
+}
+
+void LiveStreamScreen::tickGreeting() {
+    refresh();
+    if (!ui_) {
+        scheduleGreetingPop("overlay_lost");
+        return;
+    }
+    const StreamState stream_state = state_.load();
+    const int64_t now = esp_timer_get_time();
+    if (stream_state == StreamState::Playing) {
+        greeting_last_playing_us_ = now;
+        greet::notifyGreetingPlaying();
+        return;
+    }
+    if (stream_state == StreamState::Ended) {
+        // SessionEnd (or clean peer close after Playing): hold 1.5 s like the
+        // normal stream, then pop back to the exact prior screen instance.
+        greet::notifyGreetingStopping("session_end");
+        if (!ended_at_us_) ended_at_us_ = now;
+        if (now - ended_at_us_ >= kGreetingEndedPopUs) scheduleGreetingPop("session_end");
+        return;
+    }
+    if (stream_state == StreamState::Error) {
+        // Never strand a remote greeting on an error card: stop audio/video,
+        // release resources and pop to the exact prior screen after 1.5 s.
+        if (!greeting_error_since_us_) greeting_error_since_us_ = now;
+        greet::notifyGreetingStopping("stream_error");
+        if (now - greeting_error_since_us_ >= kGreetingErrorPopUs) {
+            scheduleGreetingPop("stream_error");
+        }
+        return;
+    }
+    // Offline / Listening / Connecting: allow loader/buffering up to 15 s of
+    // continuous non-playing time (resets whenever Playing), then pop back.
+    greeting_error_since_us_ = 0;
+    if (now - greeting_last_playing_us_ >= kGreetingNotPlayingTimeoutUs) {
+        scheduleGreetingPop("open_timeout");
+    }
 }
 
 void LiveStreamScreen::refresh() {
@@ -1446,14 +1559,14 @@ void LiveStreamScreen::refresh() {
     } else if (show_loader) {
         message.clear();
     } else if (stream_state == StreamState::Ended) {
-        message = "Playback finished\nReturning to Hygge shelf";
+        message = greeting_ ? "Playback finished" : "Playback finished\nReturning to Hygge shelf";
     } else if (stream_state == StreamState::Error) {
         message = stream_error.empty() ? "Live stream error" : stream_error;
     } else if (!presenter_error.empty()) {
         message = presenter_error;
     }
 
-    if (!playing && mode_ == UiMode::Hidden) setMode(UiMode::Bars);
+    if (!greeting_ && !playing && mode_ == UiMode::Hidden) setMode(UiMode::Bars);
     if (!ui_) return;
 
     if (title != shown_title_ && title_label_) {
