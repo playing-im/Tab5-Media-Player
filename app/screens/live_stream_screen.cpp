@@ -110,6 +110,18 @@ enum class Edge { Top, Right, Bottom, Left };
 
 static LiveStreamScreen *s_active;
 
+// Fed by video_presenter right after draw + present (never on pump submit).
+// Touches only live_stats atomics (never `this`), so it is safe from the
+// presenter task and harmless if a callback raced teardown. Count only
+// lateness beyond a 20 ms on-time window (less than a third of a 15 fps frame
+// interval) so draw-cost jitter around the smoothed s_draw_us estimate is not
+// mislabelled as a late frame.
+static void onPresenterFramePresented(uint64_t pts_us, int64_t late_us, void *) {
+    static constexpr int64_t kPresentOnTimeSlackUs = 20000;
+    const int64_t counted_late_us = late_us > kPresentOnTimeSlackUs ? late_us : 0;
+    live_stats::note_video_presented(pts_us, counted_late_us);
+}
+
 static bool is_portrait(bsp_rotation_t rotation) {
     return rotation == BSP_ROTATION_0 || rotation == BSP_ROTATION_180;
 }
@@ -558,6 +570,7 @@ void LiveStreamScreen::onEnter() {
         return;
     }
     player_close();
+    video_presenter_set_present_cb(onPresenterFramePresented, nullptr);
     video_presenter_set_ui_insets(insets());
     ui_orientation_set_listener([](bsp_rotation_t rotation, void *arg) {
         static_cast<LiveStreamScreen *>(arg)->rotate(rotation);
@@ -575,6 +588,7 @@ void LiveStreamScreen::onEnter() {
 
 void LiveStreamScreen::onExit() {
     if (s_active == this) s_active = nullptr;
+    video_presenter_set_present_cb(nullptr, nullptr);
     if (timer_) {
         lv_timer_delete(timer_);
         timer_ = nullptr;
@@ -1424,13 +1438,14 @@ void LiveStreamScreen::pumpLoop() {
         Slot &slot = slots_[packet.slot];
         slot.state.store(SlotState::Presented);
         const int64_t due_us = packet.due_us + paused_total_us_.load();
-        const int64_t late_us = paused_.load() ? 0 : esp_timer_get_time() - due_us;
+        // pass packet.pts_us through to the presenter; live_stats video-presented
+        // counters are fed in onPresenterFramePresented at real draw/present time
+        // rather than here at queue submit (submit ran ~4 frames / ~300 ms ahead
+        // of on-glass draw and also counted frames later dropped by the presenter).
         if (!video_presenter_submit(slot.data, packet.len, releaseFrame, &slot, true,
-                                    due_us)) {
+                                    due_us, packet.pts_us)) {
             releaseSlot(packet.slot);
             live_stats::note_video_dropped();
-        } else {
-            live_stats::note_video_presented(packet.pts_us, late_us);
         }
     }
 }

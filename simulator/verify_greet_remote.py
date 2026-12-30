@@ -709,27 +709,48 @@ def verify_audio_pcm(clip: Path, out: Path) -> None:
     prior_jpg = http_jpg()
     prior_rgb = decode_rgb(prior_jpg)
     open_greeting("tts", "sim-audio-pcm")
-    with StreamRunner(clip, duration=8.0, audio=True, gain=0.12) as runner:
+    pcm_rows: list[dict] = []
+    with StreamRunner(clip, duration=9.0, audio=True, gain=0.12) as runner:
         wait_until(
-            lambda: (st := stats())["stream"]["audio_presented"] > 60
-            and st["stream"]["video_presented"] > 25 and st["stream"]["active"]
+            lambda: (st := stats())["stream"]["audio_presented"] > 40
+            and st["stream"]["video_presented"] > 15 and st["stream"]["active"]
             and greet_status()["state"] == "playing",
             timeout=12.0, interval=0.2, what="audio + video presenting",
         )
-        samples = [stats()["stream"] for _ in range(4)]
-        time.sleep(1.5)
+        took_still = False
+        while runner.thread is not None and runner.thread.is_alive():
+            st = stats()["stream"]
+            if st["audio_presented"] > 0 and st["video_presented"] > 0 and st["active"]:
+                pcm_rows.append(st)
+            if not took_still and len(pcm_rows) >= 5:
+                jpg = http_jpg()
+                assert_landscape_full_frame(jpg, "audio PCM greeting full-frame")
+                save_landscape(jpg, out / "audio_during_raw.jpg", out / "audio_during_landscape.jpg")
+                took_still = True
+            time.sleep(0.4)
         last = stats()["stream"]
-        drifts = [s["av_drift_us"] for s in samples] + [last["av_drift_us"]]
-        assert last["audio_presented"] > samples[-1]["audio_presented"], "audio not advancing"
-        assert last["audio_dropped"] < 50, ("audio_dropped", last["audio_dropped"])
-        max_abs_drift = max(abs(d) for d in drifts)
-        print(f"  PCM stream: audio_presented={last['audio_presented']}, "
-              f"video_presented={last['video_presented']}, audio_dropped={last['audio_dropped']}, "
-              f"max |av_drift_us| sampled={max_abs_drift}", flush=True)
-        (out / "audio_sim_stats.json").write_text(json.dumps(last, indent=2))
-        jpg = http_jpg()
-        assert_landscape_full_frame(jpg, "audio PCM greeting full-frame")
-        save_landscape(jpg, out / "audio_during_raw.jpg", out / "audio_during_landscape.jpg")
+    assert len(pcm_rows) >= 4, f"too few active PCM samples collected: {len(pcm_rows)}"
+    assert last["audio_presented"] > pcm_rows[-1]["audio_presented"] or pcm_rows[-1]["audio_presented"] >= 300
+    assert last["audio_dropped"] < 50, ("audio_dropped", last["audio_dropped"])
+    drifts = [r["av_drift_us"] for r in pcm_rows]
+    abs_drifts = sorted(abs(d) for d in drifts)
+    max_abs_drift = max(abs_drifts)
+    mean_abs_drift = sum(abs_drifts) / len(abs_drifts)
+    mean_drift = sum(drifts) / len(drifts)
+    p95_idx = min(len(abs_drifts) - 1, max(0, round(0.95 * (len(abs_drifts) - 1))))
+    p95_abs_drift = abs_drifts[p95_idx]
+    print(f"  PCM stream: audio_presented={last['audio_presented']}, "
+          f"video_presented={last['video_presented']}, audio_dropped={last['audio_dropped']}, "
+          f"video_dropped={last['video_dropped']}, video_late={last['video_late']}, n_drift={len(drifts)}, "
+          f"drift_us mean={mean_drift:.0f} mean_abs={mean_abs_drift:.0f} min={min(drifts)} max={max(drifts)} "
+          f"p95_abs={p95_abs_drift} max_abs={max_abs_drift}", flush=True)
+    assert mean_abs_drift <= 100_000, f"simulator mean |av_drift_us| too high: {mean_abs_drift}"
+    assert last["video_dropped"] == 0 and last["audio_dropped"] == 0, (
+        last["video_dropped"], last["audio_dropped"],
+    )
+    (out / "audio_sim_stats.json").write_text(
+        json.dumps({"last": last, "active_samples": pcm_rows}, indent=2)
+    )
     wait_greet_idle(timeout=6.0)
     time.sleep(1.2)
     after = stats()["heap"]

@@ -67,6 +67,36 @@ Routes and JSON schemas are shared with the host script
   greeting down to root and then push/open the target screen with greeting's
   `onExit()` cleanup having already released SRAM, presenter and `:5088`.
 
+## `live_stats` presentation-point accounting (Task 5 PCM fix follow-up)
+
+Previously `LiveStreamScreen::pumpLoop` called `live_stats::note_video_presented`
+at `video_presenter_submit` queue-submit time. With pipelined MJPEG that runs a
+pipeline depth (~4–4.5 frames, ~300 ms at 15 fps) ahead of the frame actually
+drawn on glass, and it also counted frames that `video_presenter` later dropped
+before draw — so `/stats` `av_drift_us` (`last_audio_pts - last_video_pts`)
+compared audio's I2S-write PTS against a queue-upstream video PTS (a constant
+~-304 ms offset in simulator even when on-glass audio and video were both on
+`due_us`).
+
+`video_presenter` now carries optional `pts_us` through `Job`/`Ready` (new
+trailing default `pts_us = UINT64_MAX` parameter on `video_presenter_submit`, so
+all existing callers compile unchanged) and exposes
+`video_presenter_set_present_cb(cb, user)`. The callback fires on the presenter
+worker thread right after `show_frame` draws and calls `present()` (never for
+repaints or pre-draw drops, and only when `pts_us != UINT64_MAX`). Greeting or
+normal `LiveStreamScreen` installs it in `onEnter` and clears it at the top of
+`onExit`, and `onPresenterFramePresented` feeds `live_stats::note_video_presented`
+from that real present point (counting `video_late` only for lateness beyond a
+20 ms on-time window so draw-cost jitter around smoothed `s_draw_us` is not
+flagged as late). `live_stats.hpp` registry functions, `av_drift_us` formula and
+`live_stats_test.cpp` are unchanged; `/stats` field names and JSON shape are
+unchanged (`measure_run.py` keeps working and now measures true presented fps
+and true presented-vs-audio drift). `Clock` anchoring is also unchanged: once
+host start gate emits audio `pts=0` and video `pts=0` together, whichever lands
+first anchors `Clock` with `first_pts_us = 0` and both tracks share one
+`due_us(pts)` schedule (anchoring at `SessionStart` would instead be exposed to
+variable host prebuffer/connect latency before the first media packet).
+
 ## Simulator verification
 
 ```sh

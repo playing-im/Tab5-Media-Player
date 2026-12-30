@@ -49,11 +49,13 @@ struct Job {
     void *ctx;
     bool present;
     int64_t due_us;
+    uint64_t pts_us = UINT64_MAX;
 };
 
 struct Ready {
     VideoFrame frame;
     int64_t due_us;
+    uint64_t pts_us = UINT64_MAX;
 };
 
 static SemaphoreHandle_t s_lock;
@@ -106,6 +108,8 @@ static int64_t s_last_us;
 static int64_t s_fps_window_start_us;
 static uint32_t s_fps_window_frames;
 static std::atomic<uint32_t> s_late_dropped{0};
+static std::atomic<VideoPresenterPresentCb> s_present_cb{nullptr};
+static std::atomic<void *> s_present_user{nullptr};
 
 static bool swaps_axes(bsp_rotation_t rotation) {
     return rotation == BSP_ROTATION_90 || rotation == BSP_ROTATION_270;
@@ -313,7 +317,7 @@ static void release_job(const Job &job) {
     if (job.release) job.release(job.ctx);
 }
 
-static void show_frame(VideoFrame *frame) {
+static void show_frame(VideoFrame *frame, uint64_t pts_us, int64_t due_us) {
     std::string failure;
     const bsp_size_t source = frame->size;
     const int next = next_framebuffer();
@@ -335,6 +339,12 @@ static void show_frame(VideoFrame *frame) {
     set_error({});
     present(next);
     note_presented();
+    const VideoPresenterPresentCb cb = s_present_cb.load(std::memory_order_relaxed);
+    if (cb && pts_us != UINT64_MAX) {
+        const int64_t now_us = esp_timer_get_time();
+        const int64_t late_us = due_us > 0 ? (now_us - due_us) : 0;
+        cb(pts_us, late_us, s_present_user.load(std::memory_order_relaxed));
+    }
 }
 
 static void draw(const Job &job) {
@@ -351,7 +361,7 @@ static void draw(const Job &job) {
         return;
     }
     if (result == DecodeResult::Hidden) return;
-    show_frame(&frame);
+    show_frame(&frame, job.pts_us, job.due_us);
 }
 
 static void repaint() {
@@ -436,7 +446,7 @@ static void worker(void *) {
             } else if (has_job) {
                 draw(job);
             } else {
-                show_frame(&ready.frame);
+                show_frame(&ready.frame, ready.pts_us, ready.due_us);
             }
             s_repaint.store(false);
         } else if (s_repaint.exchange(false)) {
@@ -502,6 +512,7 @@ static void decoder(void *) {
             std::string failure;
             Ready ready = {};
             ready.due_us = job.due_us;
+            ready.pts_us = job.pts_us;
             const DecodeResult result = s_renderer->decode(job.data, job.len, job.release, job.ctx,
                                                            job.present, job.due_us, &ready.frame,
                                                            &failure);
@@ -679,9 +690,9 @@ bool video_presenter_needs_source() {
 
 bool video_presenter_submit(const uint8_t *data, std::size_t len,
                             VideoPresenterRelease release, void *ctx, bool present,
-                            int64_t due_us) {
+                            int64_t due_us, uint64_t pts_us) {
     if (!s_running.load() || !s_queue) return false;
-    Job job = { data, len, release, ctx, present, due_us };
+    Job job = { data, len, release, ctx, present, due_us, pts_us };
     const QueueHandle_t queue = s_pipelined.load() ? s_decode_queue : s_queue;
     if (xQueueSend(queue, &job, pdMS_TO_TICKS(kSubmitTimeoutMs)) != pdTRUE) return false;
     xSemaphoreGive(s_wake);
@@ -748,6 +759,11 @@ void video_presenter_set_ui_insets(const VideoInsets &insets) {
     if (xSemaphoreTake(s_clip_done, pdMS_TO_TICKS(kStopTimeoutMs)) != pdTRUE) {
         ESP_LOGE(TAG, "ui insets were not applied");
     }
+}
+
+void video_presenter_set_present_cb(VideoPresenterPresentCb cb, void *user) {
+    s_present_user.store(user, std::memory_order_relaxed);
+    s_present_cb.store(cb, std::memory_order_relaxed);
 }
 
 void video_presenter_set_rotation(bsp_rotation_t rotation) {
